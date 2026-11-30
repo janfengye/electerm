@@ -40,9 +40,9 @@ export const initMixin = {
     const Terminal = await loadTerminal()
     const term = new Terminal({
       allowProposedApi: true,
-      scrollback: config.scrollback,
+      // Old configs or imports can contain a fractional line count.
+      scrollback: Number.isFinite(config.scrollback) ? Math.max(0, Math.trunc(config.scrollback)) : undefined,
       rightClickSelectsWord: config.rightClickSelectsWord || false,
-      mouseEventsRequireAlt: config.mouseEventsRequireAlt || false,
       fontFamily: tab.fontFamily || config.fontFamily,
       theme: tc,
       allowTransparency: true,
@@ -108,6 +108,7 @@ export const initMixin = {
       term.loadAddon(this.imageAddon)
     }
     term.onData(this.onData)
+    term.options.mouseEventsRequireAlt = !!this.props.config.mouseEventsRequireAlt
     this.term = term
     term.onSelectionChange(this.onSelectionChange)
     term.attachCustomKeyEventHandler(this.handleKeyboardEvent.bind(this))

@@ -1,3 +1,4 @@
+import { terminalSettingToggles, cursorStyles, backspaceModes } from '../../common/setting-options'
 import React, { Component } from 'react'
 import {
   CodeOutlined,
@@ -19,7 +20,7 @@ import {
   rendererTypes,
   regexHelpLink,
   terminalTypes,
-  toggleWikiMap
+  terminalSettingWikiLinks
 } from '../../common/constants'
 import { terminalDropOptions } from '../../common/terminal-drop-uploads'
 import defaultSettings from '../../common/default-setting'
@@ -128,8 +129,7 @@ export default class SettingTerminal extends Component {
   renderToggle = (name, cls = 'pd2b', label) => {
     const checked = !!this.props.config[name]
     const txt = label || e(name)
-    // only toggles listed in toggleWikiMap get a help icon
-    const wiki = toggleWikiMap[name]
+    const wiki = terminalSettingWikiLinks[name]
     return (
       <div className={cls} key={'rt' + name}>
         <SwitchLabel
@@ -400,20 +400,6 @@ export default class SettingTerminal extends Component {
     const {
       cursorStyle = 'block'
     } = this.props.config
-    const sets = [
-      {
-        id: 'block',
-        title: '▊'
-      },
-      {
-        id: 'underline',
-        title: '_'
-      },
-      {
-        id: 'bar',
-        title: '|'
-      }
-    ]
     const props = {
       onChange: this.handleChangeCursorStyle,
       value: cursorStyle,
@@ -429,7 +415,7 @@ export default class SettingTerminal extends Component {
           showSearch
         >
           {
-            sets.map(f => {
+            cursorStyles.map(f => {
               return (
                 <Option value={f.id} key={f.id}>
                   <b>{f.title}</b>
@@ -566,7 +552,7 @@ export default class SettingTerminal extends Component {
         {
           this.renderText('terminalWordSeparator', e('terminalWordSeparator'))
         }
-        <div className='pd1b'>Shift+Enter</div>
+        <div className='pd1b'>Shift+Enter <HelpIcon link={terminalSettingWikiLinks.shiftEnterMode} /></div>
         {
           this.renderText('shiftEnterMode', 'Text to send on Shift+Enter. Use \\n for newline')
         }
@@ -581,19 +567,7 @@ export default class SettingTerminal extends Component {
         }
         {this.renderToggle('addTimeStampToTermLog')}
         {
-          [
-            'cursorBlink',
-            'rightClickSelectsWord',
-            'mouseEventsRequireAlt',
-            'copyWhenSelect',
-            'disableConfirmForLargeClipboardContent',
-            'ctrlOrMetaOpenTerminalLink',
-            'sftpPathFollowSsh',
-            'sshSftpSplitView',
-            'showCmdSuggestions',
-            'autoReconnectTerminal',
-            'restoreTerminalSessionOnReload'
-          ].map(d => this.renderToggle(d))
+          terminalSettingToggles.map(d => this.renderToggle(d))
         }
         {
           // label differs from the config key
@@ -620,14 +594,14 @@ export default class SettingTerminal extends Component {
             <Option key={value} value={value}>{label}</Option>
           ))}
         </Select>
-        <div className='pd1b'>{e('terminalBackSpaceMode')}</div>
+        <div className='pd1b'>{e('terminalBackSpaceMode')} <HelpIcon link={terminalSettingWikiLinks.backspaceMode} /></div>
         <Select
           onChange={this.handleChangeDelMode}
           value={backspaceMode}
           popupMatchSelectWidth={false}
         >
           {
-            ['^?', '^H'].map(id => {
+            backspaceModes.map(id => {
               return (
                 <Option key={id} value={id}>{id}</Option>
               )
