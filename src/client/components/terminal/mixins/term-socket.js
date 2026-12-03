@@ -180,11 +180,8 @@ export const socketMixin = {
     }
     // a bookmark that asks a password manager for its password, when it has
     // none saved: ssh and telnet both take it from the connection options
-    this.credentials = null
-    if (tab.authType !== 'privateKey') {
-      this.credentials = await credentialsFromProvider(tab)
-      Object.assign(opts, credentialOptions(this.credentials, tab.type))
-    }
+    this.credentials = await credentialsFromProvider(tab)
+    Object.assign(opts, credentialOptions(this.credentials, tab.type))
     const isAutoReconnect = !!(tab.autoReConnect && this.props.config.autoReconnectTerminal)
     const desktop = !!window.et.openSessionSocket
     // Port output can follow the open acknowledgement immediately. Have
@@ -274,7 +271,8 @@ export const socketMixin = {
           this.setStatus(statusMap.success)
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {
-            if (this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+            // A settings field may have taken focus while the connection opened.
+            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
           })
         }
       } catch (e) {
