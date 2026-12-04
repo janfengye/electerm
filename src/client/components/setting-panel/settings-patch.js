@@ -6,8 +6,9 @@ import { osResolve } from '../../common/resolve'
 import uid from '../../common/uid'
 import { defaultValidationMessages, resolveField, validateValue, validationError } from './page-settings'
 import { notifyLanguageChange } from './save-language'
-import { settingsText } from './settings-messages'
 import message from '../common/message'
+import { fromAccelerator, readNativeKeyLayout } from '../shortcuts/native-hotkey'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 
 export function settingValue (config, key, field) {
   if (!field) return
@@ -44,11 +45,17 @@ async function checkLogDirectory (path) {
       await window.fs.unlink(probe)
     }
   } catch {
-    throw new Error(settingsText('settingsLogFolderError'))
+    throw new Error(window.translate('settingsLogFolderError'))
   }
 }
 
 async function registerHotkey (hotkey) {
+  if (hotkey) {
+    const layout = await readNativeKeyLayout()
+    if (isShortcutTaken(fromAccelerator(hotkey, { layout }), layout, { bindingName: 'hotkey' })) {
+      throw new Error(window.translate('shortcutAlreadyExists'))
+    }
+  }
   if (!await window.pre.runGlobalAsync('changeHotkey', hotkey)) throw new Error(window.translate('hotkeyNotOk'))
 }
 
