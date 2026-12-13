@@ -22,6 +22,19 @@ async function expectTerminal (t) {
   return { queue, addon, sent }
 }
 
+test('ConPTY reports leave idle input alone without clearing a history recall', async t => {
+  const { addon, sent } = await expectTerminal(t)
+  addon._lastInputTime = 42
+  const reports = ['\x1b[?1;2c', '\x1b[O', '\x1b[1;1R', '\x1b[I']
+  for (const report of reports) addon.sendToServer(report)
+  assert.deepEqual(sent, reports)
+  assert.equal(addon._lastInputTime, 42)
+  assert.equal(addon._pendingInputUnknown, false)
+  addon.sendToServer('\x1b[A')
+  addon.sendToServer('\x1b[2;25R')
+  assert.equal(addon._pendingInputUnknown, true)
+})
+
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
@@ -136,6 +149,16 @@ const makeAddon = async () => {
   addon._sendData = () => {}
   return { addon, written }
 }
+
+test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
+  const { addon, written } = await makeAddon()
+  addon.decoder = new TextDecoder('gbk')
+  addon.onMsg({ data: Uint8Array.of(0xbe) })
+  addon.onMsg({ data: Uint8Array.of(0xc9) })
+  addon.onMsg({ data: JSON.stringify({ action: 'serial-encoding', encode: 'utf-8' }) })
+  addon.onMsg({ data: Buffer.from('新') })
+  assert.equal(written.join(''), '旧新')
+})
 
 describe('output suppression', () => {
   test('a second suppression replaces the first instead of overlapping', async () => {

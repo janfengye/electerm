@@ -410,6 +410,10 @@ export default class AttachAddonCustom {
     if (typeof ev.data === 'string') {
       try {
         const msg = JSON.parse(ev.data)
+        if (msg.action === 'serial-encoding') {
+          this.decoder = new TextDecoder(msg.encode)
+          return
+        }
         const controlActions = [
           'zmodem-event',
           'trzsz-event',
@@ -786,6 +790,14 @@ export default class AttachAddonCustom {
   }
 
   sendToServer = (data) => {
+    // xterm sends focus, cursor-position and device-attribute reports through
+    // onData too. ConPTY requests them before the first PowerShell prompt.
+    // Forward them without turning a clean input line into a history recall.
+    if (typeof data === 'string' && data.startsWith(ESC) &&
+        /^\[(?:[IO]|\d+;\d+R|\?1;2c)$/.test(data.slice(1))) {
+      this._sendData(data)
+      return
+    }
     this._lastInputTime = Date.now()
     this._trackPendingInput(data)
     // Start echo detection when password prompt is suspected

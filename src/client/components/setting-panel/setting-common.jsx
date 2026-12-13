@@ -1,11 +1,12 @@
 import { Input, Select, Space } from 'antd'
 import { MoonOutlined, SunOutlined } from '@ant-design/icons'
-import { proxyHelpLink } from '../../common/constants'
+import { isWin, proxyHelpLink } from '../../common/constants'
 import createEditLangLink from '../../common/create-lang-edit-link'
 import { uiThemes } from '../../common/setting-options'
 import isColorDark from '../../common/is-color-dark'
 import Link from '../common/external-link'
 import DeepLinkControl from './deep-link-control'
+import ExplorerContextMenu from './explorer-context-menu'
 import InstallCommand from './install-command'
 import HotkeySetting from './hotkey'
 import LoginPassword from './login-password'
@@ -136,6 +137,13 @@ export default function commonGroups ({ config, store, save }) {
           key: 'registerDeepLink',
           aliases: [e('unregisterDeepLink')],
           render: () => <DeepLinkControl />
+        },
+        desktop && isWin && {
+          key: 'addToContextMenu',
+          label: e('context'),
+          aliases: ['Windows Explorer', 'Electerm', e('install'), e('uninstall')],
+          selfLabeled: true,
+          render: () => <ExplorerContextMenu />
         },
         desktop && {
           key: 'installCommand',
