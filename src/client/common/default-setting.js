@@ -54,6 +54,7 @@ export default {
   shiftEnterMode: '\\n',
   sftpFileSizeUnit: 'si',
   showHiddenFilesOnSftpStart: true,
+  moveLocalFilesToTrash: true,
   terminalInfos: [
     'uptime',
     'cpu',
@@ -92,6 +93,7 @@ export default {
   disableDeveloperTool: false,
   dragDropBehavior: 'ask',
   switchTabOnHover: false,
+  tabDoubleClickAction: 'duplicate',
   disableTabIndex: false,
   onlyShowTitleInTab: false,
   unseenTabOutput: 'temporary',
