@@ -39,7 +39,7 @@ import {
   shouldArmClickRename
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
-import { getAutoOpenCustomEditorCommand } from '../text-editor/custom-editor'
+import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-editor/custom-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
@@ -590,6 +590,13 @@ export default class FileSection extends React.Component {
       .catch(window.store.onError)
   }
 
+  openFileWithDefaultApp = async () => {
+    const { file } = this
+    const filePath = resolve(file.path, file.name)
+    await this.props.sftp.openWithDefaultApp(filePath, file.name)
+      .catch(window.store.onError)
+  }
+
   removeFileEditEvent = () => {
     this.clearRef()
     if (this.watchingFile) {
@@ -651,8 +658,12 @@ export default class FileSection extends React.Component {
       await window.fs.writeFile(tempPath, text)
     }
     this.watchingFile = tempPath
-    window.pre.runGlobalAsync('watchFile', tempPath)
-    await window.pre.runGlobalAsync('openFileWithEditor', tempPath, editorCommand)
+    try {
+      await openWatchedEditor(tempPath, editorCommand, type === typeMap.remote ? text : undefined)
+    } catch (err) {
+      if (isWin && this.watchingFile === tempPath) delete this.watchingFile
+      throw err
+    }
     window.pre.ipcOnEvent('file-change', this.onFileChange)
   }
 
@@ -1089,6 +1100,20 @@ export default class FileSection extends React.Component {
     if (!isDirectory && isRealFile && isLocal) {
       res.push({
         func: 'transferOrEnterDirectory',
+        icon: 'ArrowRightOutlined',
+        text: e('open')
+      })
+    }
+    if (
+      !isDirectory &&
+      isRealFile &&
+      isRemote &&
+      hasHost &&
+      this.props.sftp?.canOpenFile &&
+      !window.et.isWebApp
+    ) {
+      res.push({
+        func: 'openFileWithDefaultApp',
         icon: 'ArrowRightOutlined',
         text: e('open')
       })
