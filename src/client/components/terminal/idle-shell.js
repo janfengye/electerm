@@ -33,12 +33,12 @@ function isShellPrompt (session, line, shell, afterExpect = false) {
     (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
 }
 
-function promptLine (session, afterExpect = false) {
+function promptLine (session, afterExpect = false, duringStartup = false) {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
-      addon.outputSuppressed || (!afterExpect && session.startupQueue?.running) ||
-      addon._bufferChars || addon._pendingInputUnknown ||
+      addon.outputSuppressed || (!afterExpect && !duringStartup && session.startupQueue?.running) ||
+      addon._bufferChars || addon._pendingWrite || addon._pendingInputUnknown || addon._awaitingOutput ||
       addon._lastInputTime > addon.getLastOutputTime() ||
       addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''
 
@@ -68,9 +68,9 @@ function isInteractiveArgument (shell, arg) {
   return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
 }
 
-export async function getIdleShellType (tabId, { afterExpect = false } = {}) {
+export async function getIdleShellType (tabId, { afterExpect = false, duringStartup = false } = {}) {
   const session = refs.get('term-' + tabId)
-  let line = promptLine(session, afterExpect)
+  let line = promptLine(session, afterExpect, duringStartup)
   if (!line) return ''
   let shell
   if (session.isLocal()) {
@@ -82,16 +82,43 @@ export async function getIdleShellType (tabId, { afterExpect = false } = {}) {
     const { attachAddon, pid } = session
     shell = await getAccountShell(attachAddon, pid)
     if (refs.get('term-' + tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
-    line = promptLine(session, afterExpect)
+    line = promptLine(session, afterExpect, duringStartup)
   }
   return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
+}
+
+// The current prompt may still belong to cd or another earlier submission.
+// Check distinct rendered rows so split writes, coalesced replies and redraws
+// of the same prompt are counted alike. Only integration reuses the first row.
+function hasReturnedPrompts (session, submissions, shell) {
+  if (!submissions || submissions.count < 2) return true
+  let { count } = submissions
+  const row = submissions.marker?.line
+  const buffer = session.term?.buffer?.active
+  if (!buffer || row === undefined || row < 0) return false
+  const current = buffer.baseY + buffer.cursorY
+  const prompt = buffer.getLine(current)?.translateToString(true).trimEnd()
+  if (!prompt) return false
+  const first = submissions.repaint ? row : row + 1
+  for (let i = current - 1; i >= first; i--) {
+    const line = buffer.getLine(i)
+    if (!line || line.isWrapped) continue
+    const text = line.translateToString(true)
+    // A buffered cd can change the cwd in the prompt. Recognize the
+    // previous prefix separately from the command echoed on that line.
+    const prefix = text.match(/^[^#$%❯>]*[#$%❯>]/u)?.[0]
+    if ((text.startsWith(prompt) || isShellPrompt(session, prefix, shell, true)) && --count === 1) return true
+  }
+  return false
 }
 
 export async function hasStartupPrompt (session, options) {
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
-    const line = promptLine(session)
-    return isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))
+    const line = promptLine(session, false, options?.duringStartup)
+    return (isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))) &&
+      hasReturnedPrompts(session, options?.submissions, 'sh')
   }
-  return !!(await getIdleShellType(session.props.tab.id, options))
+  const shell = await getIdleShellType(session.props.tab.id, options)
+  return !!shell && hasReturnedPrompts(session, options?.submissions, shell)
 }
