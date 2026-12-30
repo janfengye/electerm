@@ -5,12 +5,14 @@
 import { isEqual } from 'lodash-es'
 import {
   splitConfig,
+  layoutLsKey,
   statusMap,
   paneMap,
   terminalRemoteType,
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests } from '../components/common/ref'
+import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -217,10 +219,18 @@ export default Store => {
     publishTabEvent('tabOpen', duplicatedTab)
   }
 
+  const movingTabs = new Set()
   Store.prototype.moveTabToNewWindow = async function (tabId, position) {
     const { store } = window
     const sourceTab = store.tabs.find(tab => tab.id === tabId)
-    if (!sourceTab) {
+    if (!sourceTab || movingTabs.has(tabId)) {
+      return false
+    }
+    // A WebRTC peer belongs to its renderer. Reopening the URL in a new
+    // window would drop the peer and cannot reuse a one-time invitation.
+    const viewing = () => refs.get('remote-viewer-' + tabId)
+    if (viewing()) {
+      message.warning('Disconnect Electerm Remote before moving this tab to another window.')
       return false
     }
     const sessionState = captureSshSessionState(sourceTab, store.config)
@@ -236,18 +246,22 @@ export default Store => {
       movedTab._reloadState = sessionState
     }
     try {
+      movingTabs.add(tabId)
       const moved = await window.pre.runGlobalAsync(
         'moveTabToNewWindow',
         movedTab,
         position
       )
-      if (moved) {
+      // The source can connect while the destination is waiting for login.
+      if (moved && !viewing() && store.tabs.some(tab => tab.id === tabId)) {
         store.delTab(tabId)
       }
       return !!moved
     } catch (err) {
       store.onError(err)
       return false
+    } finally {
+      movingTabs.delete(tabId)
     }
   }
 
@@ -619,7 +633,7 @@ export default Store => {
 
     // Update layout related properties
     store.prevLayout = prevLayout
-    ls.setItem('layout', layout)
+    ls.setItem(layoutLsKey, layout)
     store.layout = layout
 
     // Get the number of batches in new and previous layouts
@@ -670,6 +684,8 @@ export default Store => {
   }
 
   Store.prototype.updateHistory = function (tab) {
+    // A one-use invitation is neither reusable nor suitable for synced history.
+    if (tab.type === terminalRemoteType && tab.remoteRoom) return
     if (
       !tab.type &&
       !tab.host
