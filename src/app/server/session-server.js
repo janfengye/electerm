@@ -620,7 +620,9 @@ if (type === 'rdp') {
           socket.waitForRenderer()
         } else {
           // node-pty may destroy a paused socket shortly after process exit,
-          // before the renderer has acknowledged the last batch.
+          // before the renderer has acknowledged the last batch. Only apply
+          // backpressure to these streams during a high-volume handoff.
+          socket.moveStreams = term.outputStreams
           terminalSocket = socket
         }
         attachTerminal(socket, term)
@@ -636,22 +638,33 @@ if (type === 'rdp') {
     })
   }
 
-  // sftp function
+  // A desktop FTP worker belongs to one tab. Keep its validated account
+  // across port loss (including a source window closing during a move).
+  // An explicit reload replaces it. Worker shutdown cleans it up on close.
+  const desktopFtp = process.parentPort && type === 'ftp'
+  let ftpId
   route('sftp', (ws, id) => {
     wsDec(ws)
-    ws.on('close', () => {
-      onDestroySftp(id)
-    })
+    if (!desktopFtp) ws.on('close', () => onDestroySftp(id))
     ws.on('message', (message) => {
       const msg = JSON.parse(message)
       const { action } = msg
 
-      if (action === 'sftp-new') {
-        const { id, terminalId, type } = msg
+      if (action === 'ftp-resume' && desktopFtp) {
+        const account = id === ftpId && sftp(id)?.account
+        if (!account) return ws.close(1008, 'FTP session unavailable')
+        ws.s({ id: msg.uid, data: account })
+      } else if (action === 'sftp-new') {
+        if (desktopFtp) {
+          if (msg.id !== id || msg.type !== 'ftp') return ws.close(1008, 'Invalid FTP session')
+          if (ftpId) onDestroySftp(ftpId)
+          ftpId = id
+        }
+        const { terminalId, type } = msg
         trackFileSocket(terminalId, ws)
         const Cls = type === 'ftp' ? require('./session-ftp').Ftp : require('./session-sftp').Sftp
-        sftp(id, new Cls({
-          uid: id,
+        sftp(msg.id, new Cls({
+          uid: msg.id,
           terminalId,
           type
         }))
@@ -689,7 +702,7 @@ if (type === 'rdp') {
       } else if (action === 'sftp-destroy') {
         const { id } = msg
         ws.close()
-        onDestroySftp(id)
+        if (!desktopFtp) onDestroySftp(id)
       }
     })
     // end
@@ -746,6 +759,10 @@ if (type === 'rdp') {
 if (process.parentPort) {
   parent.on('message', (message, ports) => {
     if (message?.type === 'stop-session') return stopWorker()
+    if (type === 'ftp' && message?.type === 'detach-ftp') {
+      for (const channel of channels) channel.close()
+      return
+    }
     if (message?.type !== 'attach-session-port') return
     const port = ports?.[0]
     if (!port) return
@@ -809,7 +826,7 @@ async function openTerminal (options, ws, share) {
   const shell = reserveShell(pid)
   try {
     if (share) {
-      parent.send({ type: 'ssh-shell-added', pid, token: share.shareToken })
+      parent.send({ type: 'ssh-shell-added', pid, token: share.shareToken, documentId: share.documentId })
       await source.openSharedShell(options, ws)
     } else {
       await createTerm(options, ws)

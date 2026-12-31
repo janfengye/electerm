@@ -2,7 +2,7 @@
 // keep limit items in cache
 // we persist cache to local storage, so we can keep cache after restart
 
-import { safeGetItem, safeSetItem } from './safe-local-storage.js'
+import { removeItem, safeGetItem, safeSetItemOnce } from './safe-local-storage.js'
 import safeParse from './parse-json-safe.js'
 
 class MapCache {
@@ -28,6 +28,10 @@ class MapCache {
       for (const item of arr) {
         this.cache.set(item.key, item.value)
       }
+      if (this.cache.size > this.limit) {
+        this.trim()
+        this.save()
+      }
     }
   }
 
@@ -39,20 +43,31 @@ class MapCache {
         value
       })
     }
-    safeSetItem(this.key, JSON.stringify(arr))
+    const data = JSON.stringify(arr)
+    try {
+      safeSetItemOnce(this.key, data)
+    } catch {
+      // Keep suggestions in memory if the write fails, including during
+      // startup when encrypting a trimmed legacy cache can increase its size.
+    }
+  }
+
+  notify () {
     for (const listener of this.listeners) listener()
+  }
+
+  trim () {
+    // Evict the oldest 20 entries, or more for a previously oversized cache.
+    const count = Math.max(20, this.cache.size - this.limit)
+    const keys = this.cache.keys()
+    for (let i = 0; i < count; i++) this.cache.delete(keys.next().value)
   }
 
   set (key, value) {
     this.cache.set(key, value)
-    if (this.cache.size > this.limit) {
-      // Delete oldest 20 items when cache exceeds limit
-      const values = Array.from(this.cache.values())
-      for (let i = 0; i < 20 && i < values.length; i++) {
-        this.cache.delete(values[i])
-      }
-    }
+    if (this.cache.size > this.limit) this.trim()
     this.save()
+    this.notify()
   }
 
   get (key) {
@@ -60,8 +75,10 @@ class MapCache {
   }
 
   clear () {
+    // Removing the key works even when storage rejects an empty cache write.
+    removeItem(this.key)
     this.cache.clear()
-    this.save()
+    this.notify()
   }
 }
 
