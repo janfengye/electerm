@@ -28,6 +28,9 @@ import { publishTabEvent } from '../common/widget-tab-events'
 import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
 import { showDesktopNotification } from '../common/desktop-notification'
 import createTitle from '../common/create-title'
+import { isTabInUse } from '../common/tab-in-use'
+import { tabsInDisplayOrder } from '../common/tab-order'
+import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -42,16 +45,6 @@ export default Store => {
 
   Store.prototype.getTabs = function () {
     return window.store.tabs
-  }
-
-  Store.prototype.setOffline = function () {
-    const { store } = window
-    store.tabs.forEach(tab => {
-      if (tab.host && tab.status !== statusMap.error) {
-        tab.status = statusMap.error
-        publishTabEvent('tabStatusChange', tab)
-      }
-    })
   }
 
   Store.prototype.updateTabsStatus = function () {
@@ -75,30 +68,56 @@ export default Store => {
     return window.store.removeTabs({ id })
   }
 
+  Store.prototype.confirmClosing = function (getClosing, onOk) {
+    // Connections, transfers and IPC can change the list behind the dialog.
+    // Only ask again if the action would now end an unlisted session.
+    function check (confirmed = new Set()) {
+      if (!window.store.config.confirmBeforeCloseTab) return onOk()
+      const inUse = getClosing().filter(isTabInUse)
+      if (inUse.every(tab => confirmed.has(tab.id))) return onOk()
+      const listed = new Set(inUse.map(tab => tab.id))
+      confirmCloseTabs(inUse, () => check(listed))
+    }
+    check()
+  }
+
+  // The tab bar, session list, shortcuts and stopped-session overlay close tabs
+  // through here. Tabs that end by themselves or are closed by a program (shell
+  // exit, "exit gracefully", move to another window, MCP, widgets) use delTab,
+  // which never asks.
+  // `nextId` is the tab to show when the active one is closed.
+  Store.prototype.closeTabs = function (closing, nextId) {
+    const { store } = window
+    const ids = new Set(closing.map(t => t.id))
+    // Keep the original display order, but skip tabs that ended while asking.
+    const getClosing = () => {
+      const live = new Map(store.tabs.map(tab => [tab.id, tab]))
+      return Array.from(ids, id => live.get(id)).filter(Boolean)
+    }
+    store.confirmClosing(getClosing, () => {
+      const next = store.tabs.find(t => t.id === nextId)
+      if (next) {
+        for (const key of ['activeTabId', `activeTabId${next.batch}`]) {
+          if (ids.has(store[key])) store[key] = nextId
+        }
+      }
+      store.removeTabs(t => ids.has(t.id))
+    })
+  }
+
+  Store.prototype.closeTab = function (id) {
+    const { store } = window
+    store.closeTabs(store.tabs.filter(t => t.id === id))
+  }
+
   Store.prototype.closeTabsRight = function (id) {
     const { store } = window
-    const { tabs } = store
-    const targetTab = tabs.find(t => t.id === id)
-    if (!targetTab) {
-      return
-    }
-    const targetBatch = targetTab.batch
-    const targetIndex = tabs.findIndex(t => t.id === id)
-
-    // Remove all tabs in the same batch that are to the right
-    for (let i = tabs.length - 1; i > targetIndex; i--) {
-      const closingTab = tabs[i]
-      if (closingTab.batch === targetBatch) {
-        // Handle current tab closure
-        if (closingTab.id === store.activeTabId) {
-          store.activeTabId = id
-        } else if (closingTab.id === store[`activeTabId${targetBatch}`]) {
-          store[`activeTabId${targetBatch}`] = id
-        }
-
-        tabs.splice(i, 1)
-      }
-    }
+    const target = store.tabs.find(t => t.id === id)
+    if (!target) return
+    const pane = store.tabs.filter(t => t.batch === target.batch)
+    const tabs = tabsInDisplayOrder(pane, store.isMobile)
+    const index = tabs.findIndex(t => t.id === id)
+    store.closeTabs(tabs.slice(index + 1), id)
   }
 
   Store.prototype.reloadTab = function (tabId = window.store.activeTabId) {
@@ -283,20 +302,7 @@ export default Store => {
     if (!targetTab) {
       return
     }
-    const currentBatch = targetTab.batch
-
-    for (let i = tabs.length - 1; i >= 0; i--) {
-      const tab = tabs[i]
-      if (tab.batch === currentBatch && tab.id !== id) {
-        if (tab.id === store.activeTabId) {
-          store.activeTabId = id
-        }
-        if (tab.id === store[`activeTabId${currentBatch}`]) {
-          store[`activeTabId${currentBatch}`] = id
-        }
-        tabs.splice(i, 1)
-      }
-    }
+    store.closeTabs(tabs.filter(t => t.id !== id && t.batch === targetTab.batch), id)
   }
 
   Store.prototype.removeTabs = function (condition) {
