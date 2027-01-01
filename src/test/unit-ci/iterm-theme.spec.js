@@ -1,3 +1,4 @@
+const resolveClientImport = require('../common/resolve-client-import')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
@@ -10,13 +11,13 @@ async function setup (t, request) {
       if (name === '../common/constants') {
         return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", settingRemoteId="", modals={}' }
       }
-      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.')) {
-        return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const upgradeSshBookmark=null, requireTermOfUse=null' }
+      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.') && !/[.][jt]s$/.test(name)) {
+        return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const requireTermOfUse=null' }
       }
       if (name === '../common/download') {
         return { shortCircuit: true, url: 'data:text/javascript,export default () => {}' }
       }
-      return next(name.startsWith('.') && !name.endsWith('.js') ? name + '.js' : name, context)
+      return resolveClientImport(name, context, next)
     }
   })
   global.window = { translate: key => key, pre: { runGlobalAsync: request } }
@@ -25,17 +26,15 @@ async function setup (t, request) {
     delete global.window
   })
   const { manage, exclude } = await import('manate')
-  const { default: extend } = await import('../../client/store/terminal-theme.js')
-  const { default: settings } = await import('../../client/store/setting.js')
+  const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.js')
+  const { default: createSettingMethods } = await import('../../client/store/setting.js')
   class Store {
     itermThemes = exclude([])
     _config = { theme: 'default' }
     getItems () { return [] }
     updateConfig (conf) { this.setConfig(conf) }
   }
-  extend(Store)
-  settings(Store)
-  window.store = manage(new Store())
+  window.store = manage(Object.assign(new Store(), createTerminalThemeMethods(), createSettingMethods()))
   return window.store
 }
 
@@ -111,7 +110,7 @@ test('a newer gallery selection supersedes only the theme in a pending settings 
 
 test('reset cancels pending edits to unchanged defaults without discarding the theme', async t => {
   const store = await setup(t, (_, id) => listItermThemes(id))
-  const { default: defaults } = await import('../../client/common/default-setting.js')
+  const { default: defaults } = await import('../../client/common/default-setting.ts')
   store.setConfig({ disableConnectionHistory: false, hotkey: defaults.hotkey })
   const pending = store.prepareConfigPatch({ theme: 'iterm#3024 Day', disableConnectionHistory: true, hotkey: '' })
   await store.fetchItermThemes()

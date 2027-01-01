@@ -4,7 +4,7 @@
 
 import { createRef } from 'react'
 import { Component } from 'manate/react/class-components'
-import { refs, refsTabs } from '../common/ref'
+import { refsTabs, getTerminalRef } from '../common/ref'
 import {
   CloseOutlined,
   Loading3QuartersOutlined,
@@ -25,11 +25,11 @@ import Input from '../common/input-auto-focus'
 import formatSshTunnel, { sshTunnelStatusText } from '../../common/format-ssh-tunnel'
 import { statusMap } from '../../common/constants'
 import createName, { createTitleTag } from '../../common/create-title'
-import { getOscTitle } from '../../common/osc-title.js'
+import { getOscTitle } from '../../common/osc-title.ts'
 import isDark from '../../common/is-color-dark'
 import { startTabDrag, endTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
-import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
+import { shortcutHandlers } from '../shortcuts/shortcut-handler.js'
 import getSourceBookmark from '../../common/get-source-bookmark'
 import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
 import { showOutputIcon } from '../../common/tab-attention'
@@ -42,6 +42,8 @@ class Tab extends Component {
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
+
+  getShortcut = shortcutHandlers.getShortcut
 
   tabRef = createRef()
 
@@ -253,7 +255,7 @@ class Tab extends Component {
         label: e('duplicate'),
         extra: duplicateShortcut
       },
-      tab.status === statusMap.success && refs.get(`term-${tab.id}`)?.sshShareToken && {
+      tab.status === statusMap.success && getTerminalRef(tab.id)?.sshShareToken && {
         key: 'newTabOnSameConnection',
         icon: <iconsMap.CodeOutlined />,
         label: e('newTabOnSameConnection')
@@ -493,4 +495,4 @@ class Tab extends Component {
   }
 }
 
-export default shortcutDescExtend(Tab)
+export default Tab

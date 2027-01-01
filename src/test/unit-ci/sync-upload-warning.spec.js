@@ -1,3 +1,4 @@
+const resolveClientImport = require('../common/resolve-client-import')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
@@ -17,18 +18,16 @@ async function loadSyncStore () {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (context.parentURL?.endsWith('/client/store/sync.js')) {
+      if (/\/client\/store\/sync(-settings)?\.js$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
-        if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
+        if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
       return resolvePageSettings(name, context, next)
     }
   })
   try {
-    const { default: install } = await import('../../client/store/sync.js')
-    class Store {}
-    install(Store)
-    return new Store()
+    const { default: createSyncMethods } = await import('../../client/store/sync.js')
+    return createSyncMethods()
   } finally {
     hook.deregister()
   }

@@ -1,6 +1,6 @@
-import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalTelnetType, authTypeMap } from '../../../common/constants.js'
-import defaultSettings from '../../../common/default-setting.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
+import { terminalTelnetType, authTypeMap } from '../../../common/constants.ts'
+import defaultSettings from '../../../common/default-setting.ts'
 import {
   createBaseInitValues,
   getSshDefaults,

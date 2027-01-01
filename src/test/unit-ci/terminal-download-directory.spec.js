@@ -8,17 +8,14 @@ const path = require('node:path')
 const { fsExport } = require('../../app/lib/fs')
 
 const clients = {}
-let picker
 before(async () => {
   global.window = {
     pre: { isWin: process.platform === 'win32', resolve: path.resolve },
-    api: { openDialog: options => picker(options) },
     translate: key => key,
     localStorage: { getItem: () => '', setItem: () => {} }
   }
-  // Skip the renderer's image imports and upload-only file helpers.
+  // Skip upload-only file helpers.
   const stubs = {
-    '../../common/constants.js': 'export const transferTypeMap = {}',
     '../sftp/file-read.js': 'export const getLocalFileInfo = () => {}'
   }
   const hook = registerHooks({
@@ -38,7 +35,7 @@ before(async () => {
 function setup (t, Client, directory, tab = {}) {
   window.store = { config: { terminalDownloadDirectory: directory } }
   window.fs = { ...fsExport }
-  picker = t.mock.fn(async () => ['manual'])
+  window.api = { openDialog: t.mock.fn(async () => ['manual']) }
   const client = new Client({ props: { tab } })
   const sent = []
   client.sendToServer = msg => sent.push(msg)
@@ -54,7 +51,7 @@ for (const command of ['sz', 'tsz']) {
       client.onSessionEnd()
       await client.onReceiveStart()
       assert.deepEqual(sent, Array(2).fill({ event: 'set-save-path', path: tmpdir() }))
-      assert.equal(picker.mock.callCount(), 0)
+      assert.equal(window.api.openDialog.mock.callCount(), 0)
     })
 
     test('an open bookmark follows global changes and cannot override them', async t => {
@@ -67,7 +64,7 @@ for (const command of ['sz', 'tsz']) {
         client.onSessionEnd()
       }
       assert.deepEqual(sent.map(msg => msg.path), ['manual', tmpdir(), 'manual'])
-      assert.equal(picker.mock.callCount(), 2)
+      assert.equal(window.api.openDialog.mock.callCount(), 2)
     })
 
     for (const [reason, directory, change] of [
@@ -84,7 +81,7 @@ for (const command of ['sz', 'tsz']) {
         change?.()
         await client.onReceiveStart()
         assert.deepEqual(sent, [{ event: 'set-save-path', path: 'manual' }])
-        assert.equal(picker.mock.callCount(), 1)
+        assert.equal(window.api.openDialog.mock.callCount(), 1)
       })
     }
 
@@ -93,7 +90,7 @@ for (const command of ['sz', 'tsz']) {
       client.setMcpSelection({ saveFolder: 'approved' })
       await client.onReceiveStart()
       assert.deepEqual(sent, [{ event: 'set-save-path', path: 'approved' }])
-      assert.equal(picker.mock.callCount(), 0)
+      assert.equal(window.api.openDialog.mock.callCount(), 0)
     })
 
     for (const [result, directory] of [['success', tmpdir()], ['failure', __filename]]) {
@@ -105,13 +102,13 @@ for (const command of ['sz', 'tsz']) {
         await client.onReceiveStart()
         await pending
         assert.deepEqual(sent, [{ event: 'cancel' }, { event: 'set-save-path', path: 'approved' }])
-        assert.equal(picker.mock.callCount(), 0)
+        assert.equal(window.api.openDialog.mock.callCount(), 0)
       })
     }
 
     test('cancelling the fallback picker ends the receive session', async t => {
       const { client, sent } = setup(t, clients[command], __filename)
-      picker = async () => undefined
+      window.api.openDialog = async () => undefined
       await client.onReceiveStart()
       assert.deepEqual(sent, [{ event: 'cancel' }])
       assert.equal(client.isActive, false)
@@ -129,12 +126,12 @@ test('Windows accepts a UNC download folder entered with forward slashes', { ski
   await client.onReceiveStart()
   assert.deepEqual(sent, [{ event: 'set-save-path', path: directory }])
   assert.equal(path.dirname(window.fs.openCustom.mock.calls[0].arguments[0]), directory)
-  assert.equal(picker.mock.callCount(), 0)
+  assert.equal(window.api.openDialog.mock.callCount(), 0)
 })
 
 test('trz still prompts for the upload source with a saved download folder', async t => {
   const { client, sent } = setup(t, clients.tsz, tmpdir())
   await client.onSendStart()
-  assert.ok(picker.mock.calls[0].arguments[0].properties.includes('openFile'))
+  assert.ok(window.api.openDialog.mock.calls[0].arguments[0].properties.includes('openFile'))
   assert.deepEqual(sent, [{ event: 'send-files', files: [{ filePath: 'manual', path: 'manual' }] }])
 })

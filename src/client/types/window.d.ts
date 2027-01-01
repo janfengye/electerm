@@ -1,0 +1,41 @@
+import type { DbName } from '../common/db-names'
+import type { Dictionary, SyncHelpers } from './ipc'
+import type { ClientEnvironment, ClientStore, HostApi, Preload } from './platform'
+import type { FileOperations } from './filesystem'
+import type { FileCallbacks } from '../services/filesystem/callbacks'
+
+type PathHelpers = Pick<SyncHelpers, 'resolve' | 'join' | 'basename'>
+
+type DbWatchers = Partial<Record<`watch${DbName}`, {
+  start(): void
+  stop(): void
+  reseed?(): void
+}>>
+
+declare global {
+  export interface Navigator {
+    readonly windowControlsOverlay?: {
+      getTitlebarAreaRect(): globalThis.DOMRect
+    }
+  }
+
+  export interface Window extends DbWatchers {
+    api?: HostApi
+    pre: Preload
+    et: ClientEnvironment
+    fs: Partial<FileOperations> & FileCallbacks & typeof import('../services/filesystem/encoding.ts')
+    store: ClientStore
+    worker?: globalThis.Worker
+    wsFetch: typeof import('../common/fetch-from-server.ts').default
+    initLanguage: string
+    getLang(language?: string): Dictionary
+    openLink(url: string): void
+    translate(key: string): string
+    capitalizeFirstLetter(text: string): string
+    reqs: { path: PathHelpers }
+    require: {
+      (name: 'path'): PathHelpers
+      resolve(name: string): string
+    }
+  }
+}

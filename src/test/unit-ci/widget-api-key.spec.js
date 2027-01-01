@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolveClientImport = require('../common/resolve-client-import')
 
 // Load the renderer store in Node with its UI-only dependencies stubbed.
 async function loadWidgetStore () {
@@ -8,7 +9,7 @@ async function loadWidgetStore () {
     ['../components/common/message', 'export default {}'],
     ['../common/constants', 'export const settingMap = {}, settingPanelMobileBreakpoint = 0'],
     ['../common/init-setting-item', 'export default () => {}'],
-    ['../common/credential-provider.jsx', 'export const noteWidgets = () => {}']
+    ['../common/credential-provider.tsx', 'export const noteWidgets = () => {}']
   ])
   const hook = registerHooks({
     resolve (specifier, context, nextResolve) {
@@ -17,17 +18,15 @@ async function loadWidgetStore () {
           return { url: 'data:text/javascript,' + stubs.get(specifier), shortCircuit: true }
         }
         if (specifier.startsWith('../common/')) {
-          return nextResolve(specifier + '.js', context)
+          return resolveClientImport(specifier, context, nextResolve)
         }
       }
       return nextResolve(specifier, context)
     }
   })
   try {
-    const { default: install } = await import('../../client/store/widgets.js')
-    class Store {}
-    install(Store)
-    return new Store()
+    const { default: widgets } = await import('../../client/store/widgets.js')
+    return { ...widgets }
   } finally {
     hook.deregister()
   }
@@ -129,7 +128,7 @@ test('two restored windows start each autorun widget once even when the first st
 
 test('MCP autorun uses the remembered key across launches', async t => {
   const { store, values } = await mockWidgetStore(t)
-  const { rememberApiKey } = await import('../../client/common/widget-api-key.js')
+  const { rememberApiKey } = await import('../../client/common/widget-api-key.ts')
   async function launch (apiKey) {
     store.autoRunWidgets = [{ widgetId: 'mcp-server', config: { apiKey } }]
     const run = t.mock.fn()

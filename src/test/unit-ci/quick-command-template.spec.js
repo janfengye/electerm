@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolveClientImport = require('../common/resolve-client-import')
 
 // Load the renderer store in Node with its UI-only dependencies stubbed.
 async function loadQuickCommandStore () {
@@ -10,7 +11,6 @@ async function loadQuickCommandStore () {
         terminalWebType = "web", terminalFtpType = "ftp", remoteDesktopTypes = new Set(["rdp"])
     `],
     ['../components/common/message', 'export default { warning () {} }'],
-    ['../components/common/ref', 'export const refs = new Map(), pendingTabMoves = new WeakMap()'],
     ['./transfer-list', 'export const offeredTabs = new Set()'],
     ['../common/clipboard', 'export const readClipboardAsync = async () => window.clipboardText']
   ])
@@ -21,19 +21,18 @@ async function loadQuickCommandStore () {
           return { url: 'data:text/javascript,' + stubs.get(specifier), shortCircuit: true }
         }
         if (specifier.startsWith('../')) {
-          return nextResolve(specifier + '.js', context)
+          return resolveClientImport(specifier, context, nextResolve)
         }
       }
       return nextResolve(specifier, context)
     }
   })
   try {
-    const { default: install } = await import('../../client/store/quick-command.js')
-    const { refs, pendingTabMoves } = await import('data:text/javascript,' + stubs.get('../components/common/ref'))
+    const { default: quickCommand } = await import('../../client/store/quick-command.js')
+    const { pendingTabMoves } = await import('../../client/components/common/ref.js')
+    const refs = window.refs = new Map()
     const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
-    class Store {}
-    install(Store)
-    return { store: new Store(), refs, pendingTabMoves, offeredTabs }
+    return { store: { ...quickCommand }, refs, pendingTabMoves, offeredTabs }
   } finally {
     hook.deregister()
   }
@@ -54,12 +53,19 @@ test('{{clipboard}} sends the clipboard text unchanged', async t => {
       commands: [{ command: 'run {{clipboard}} end', enter: false, delay: 0 }]
     }]
   })
-  for (const text of ['kill $$', "awk '/a$/'", "grep 'x$' f", 'echo $&', 'pa$$w0rd', 'plain']) {
+  for (const text of ['kill $$', "awk '/a$/'", "grep 'x$' f", 'echo $&', 'pa$$w0rd', 'title: {{date}} {{time}}', '{{clipboard}}', 'plain']) {
     sent.length = 0
     window.clipboardText = text
     await store.runQuickCommandItem('qm1')
     assert.equal(sent.join(''), `run ${text} end`)
   }
+
+  // the command's own templates are still filled in, each time they appear
+  sent.length = 0
+  window.clipboardText = '{{time}}'
+  store.currentQuickCommands[0].commands[0].command = '{{time}} {{clipboard}} {{time}} {{other}}'
+  await store.runQuickCommandItem('qm1')
+  assert.match(sent.join(''), /^(\d+) {{time}} \1 {{other}}$/)
 })
 
 test('tab moves see runs before they appear in the UI and protect recordings', async t => {

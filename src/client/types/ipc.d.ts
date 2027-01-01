@@ -1,0 +1,163 @@
+import type { WidgetSettings } from '../common/widget-theme'
+import type { Attachment, StartupTables } from './database'
+import type { DbName } from '../common/db-names'
+
+export type Dictionary = Partial<Record<string, string>>
+export type StartupTheme = Record<'main' | 'main-dark' | 'text', string>
+
+export interface PackageInfo {
+  name: string
+  version: string
+  homepage: string
+  releases: string
+}
+
+// The preload sends versions as JSON. common/pre.ts parses it before
+// publishing these constants on window.pre.
+export interface PlatformConstants {
+  isWin: boolean
+  isMac: boolean
+  isLinux: boolean
+  isArm: boolean
+  isDev: boolean
+  isTest: boolean
+  packInfo: PackageInfo
+  sep: '/' | '\\'
+  tempDir: string
+  homeOrTmp: string
+  extIconPath: string
+  transferKeys: ('pause' | 'resume' | 'destroy')[]
+  fsFunctions?: string[]
+  profileConnectionKeys?: string[]
+  windowSlot?: number
+}
+
+export interface SyncHelpers {
+  readClipboard(): string | null
+  writeClipboard(text: string): void
+  resolve(...parts: string[]): string
+  join(...parts: string[]): string
+  basename(path: string, suffix?: string): string
+  openExternal(url: string): void
+  showItemInFolder(path: string): void
+  osInfo(): { k: string, v: string }[]
+}
+
+export interface WidgetAsset {
+  instanceId: string
+  widgetId: string
+  css: string[]
+  scripts: boolean
+  tokens: string[]
+  numbers: Record<string, number>
+  settings: WidgetSettings
+}
+
+// Web hosts answer over the socket. Older hosts may omit widget support.
+export type WidgetSnapshot<T> = T | undefined | Promise<T | undefined>
+export type WidgetStyles = Record<string, string>
+
+interface SyncCommands extends SyncHelpers {
+  getWidgetAssetInstances(): WidgetSnapshot<WidgetAsset[]>
+  getWidgetStyles(): WidgetSnapshot<WidgetStyles>
+  getConstants(): PlatformConstants & { versions: string }
+  getLocale(language?: string): { language: string, lang: Dictionary }
+  getStartupTheme(): StartupTheme | null
+  shouldAuth(): boolean
+  hasClipboardImage(): boolean | null
+  nodePtyCheck(): boolean
+  isMaximized(): boolean
+  isSystemTitleBar(): boolean
+  isSecondInstance(): boolean
+  getStorageKey(): string
+  getInitTime(): number
+  getLoadTime(): { initTime: number, loadTime?: never } | { initTime?: never, loadTime: number }
+  setLoadTime(ms: number): void
+}
+
+export type ExitAction = 'closeApp' | 'exit' | 'quit'
+export interface WindowSize {
+  innerWidth: number
+  height: number
+  screenWidth: number
+  screenHeight: number
+  isMaximized?: boolean
+  isMobile?: boolean
+}
+
+// The renderer checks the registry envelope. Installation validates the
+// complete record and file manifest in the host.
+export interface RegistryRecord {
+  id: string
+  ref: string
+  digest: string
+  status: 'public'
+  files: unknown[]
+}
+
+type InstallReply = { id: string, source: string, registryId: string } & (
+  | { needOverwrite: true, success?: never }
+  | { needOverwrite?: never, success: true }
+)
+
+interface AsyncCommands {
+  callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
+  importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
+  loadInitData(names: readonly DbName[]): StartupTables | undefined
+  saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined
+  windowStorage(snapshot?: Record<string, string | null>): unknown
+  encryptAsync(data: string, pass: string): string
+  decryptAsync(data: string, pass?: string | null): string
+  getScreenSize(): { width: number, height: number }
+  setWindowSize(size: WindowSize): void
+  setTitle(title: string): void
+  setBackgroundColor(color: string | null): void
+  setTitleBarOverlay(colors: { color: string, symbolColor: string }): void
+  newWindow(): boolean
+  openDevTools(): void
+  minimize(): void
+  maximize(): void
+  unmaximize(): void
+  focusWindow(): void
+  closeApp(action?: ExitAction): void
+  exit(): void
+  quit(): void
+  restart(action?: 'restart'): void
+  setCloseAction(action: ExitAction): void
+  getProfileRevision(): number
+  loadFontList(): string[]
+}
+
+// Preserve the argument tuple and return type for known commands. Other
+// host extensions need to narrow their own replies at the call site.
+type Command<Commands, Name extends string> = Name extends keyof Commands
+  ? Commands[Name]
+  : (...args: unknown[]) => unknown
+
+// If the name is a union, the arguments must fit every possible call.
+// Inference from a function parameter intersects the argument tuples.
+type AcceptArgs<Fn> = Fn extends (...args: infer Args) => unknown ? (args: Args) => void : never
+type SharedArgs<Fn> = AcceptArgs<Fn> extends (args: infer Args extends unknown[]) => void ? Args : never
+
+interface Events {
+  'widget-assets': [instances: WidgetAsset[]]
+  'widget-css': [payload: { id: string, css: string }]
+  'confirm-exit': [action: ExitAction]
+  'profile-change': [name: string]
+}
+
+export type IpcListener<Name extends string> =
+  (event: unknown, ...args: Name extends keyof Events ? Events[Name] : unknown[]) => void
+
+export interface IpcBridge {
+  runSync<Name extends string>(
+    name: Name, ...args: SharedArgs<Command<SyncCommands, NoInfer<Name>>>
+  ): ReturnType<Command<SyncCommands, Name>>
+  runGlobalAsync<Name extends string>(
+    name: Name, ...args: SharedArgs<Command<AsyncCommands, NoInfer<Name>>>
+  ): Promise<ReturnType<Command<AsyncCommands, Name>>>
+  ipcOnEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
+  ipcOffEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
+  getZoomFactor(): number
+  setZoomFactor(factor: number): void
+}

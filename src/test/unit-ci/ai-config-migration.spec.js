@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('two startup snapshots migrate the same AI accounts and chat history only once', async t => {
-  const { default: install } = await import('../../client/store/ai-configs.js')
+  const { default: aiConfigs } = await import('../../client/store/ai-configs.js')
   const legacy = { baseURLAI: 'https://work.example', modelAI: 'work', apiKeyAI: 'key', apiPathAI: '/chat/completions' }
   let settings = { ...legacy, fontSize: 18 }
   let history = JSON.stringify([{ baseURLAI: 'https://home.example' }, legacy])
@@ -39,9 +39,8 @@ test('two startup snapshots migrate the same AI accounts and chat history only o
     get config () { return { ...this._config } }
     getLangName () { return 'English' }
   }
-  install(Store)
   const launch = async tokenElecterm => {
-    const store = window.store = new Store()
+    const store = window.store = Object.assign(new Store(), aiConfigs)
     store._config = { ...legacy, fontSize: 12, tokenElecterm }
     const ext = { aiConfigs: [], aiChatHistory: [{ id: 'chat', ...legacy }] }
     await store.migrateAIConfigs(ext)
@@ -60,4 +59,13 @@ test('two startup snapshots migrate the same AI accounts and chat history only o
   const calls = ipc.mock.callCount()
   await window.store.migrateAIConfigs(second)
   assert.equal(ipc.mock.callCount(), calls)
+})
+
+test('an unnamed imported AI configuration keeps its numeric id and has a searchable label', async () => {
+  const { normalizeImportIds } = await import('../../client/common/validate-import-ids.ts')
+  const { getAIConfigName } = await import('../../client/common/ai-feature.ts')
+  const [config] = normalizeImportIds([{ id: 9 }], 'aiConfigs')
+  assert.equal(getAIConfigName(config).toLowerCase(), '9')
+  assert.equal(config.id, 9)
+  assert.equal(getAIConfigName({ ...config, modelAI: 'Model' }), 'Model')
 })

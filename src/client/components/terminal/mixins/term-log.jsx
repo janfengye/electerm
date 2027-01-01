@@ -1,7 +1,8 @@
 import { pick } from 'lodash-es'
 import { notification } from '../../common/notification'
-import ShowItem from '../../common/show-item.jsx'
-import { refs } from '../../common/ref.js'
+import ShowItem from '../../common/show-item.tsx'
+import { getTerminalInfoRef } from '../../common/ref.js'
+import { saveDialog } from '../../../services/dialogs.ts'
 import { startTerminalLogFile, toggleTerminalLog } from '../terminal-apis.js'
 import { getFolderFromFilePath } from '../../sftp/file-read.js'
 
@@ -16,13 +17,13 @@ export const logMixin = {
     this.setState(stateUpdate)
     const infoUpdate = pick(stateUpdate, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName'])
     if (Object.keys(infoUpdate).length) {
-      refs.get('term-info-' + this.props.tab.id)?.setState(infoUpdate)
+      getTerminalInfoRef(this.props.tab.id)?.setState(infoUpdate)
     }
   },
 
   async openLogSaveDialog (titleKey) {
     const { logName } = this.props
-    const result = await window.api.saveDialog({
+    const result = await saveDialog({
       title: e(titleKey),
       defaultPath: logName + '.log',
       filters: [

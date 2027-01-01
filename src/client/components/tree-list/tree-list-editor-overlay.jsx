@@ -2,9 +2,10 @@ import {
   CheckOutlined,
   CloseOutlined
 } from '@ant-design/icons'
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
+import { PanelSuspense } from '../common/lazy-boundary'
 import InputAutoFocus from '../common/input-auto-focus'
-import { getRandomDefaultColor } from '../../common/rand-hex-color.js'
+import { getRandomDefaultColor } from '../../common/rand-hex-color.ts'
 import { treeEditorRowHeight } from './tree-list-layout'
 
 // antd ColorPicker (~52 kB minified) is only reachable from this inline row
@@ -26,14 +27,14 @@ export default function TreeListEditorOverlay ({ editor }) {
   // the same appearance control as the bookmark form, driven by the editor
   // state here instead of an antd Form
   const appearancePicker = (
-    <Suspense fallback={null}>
+    <PanelSuspense>
       <AppearancePicker
         color={editor.color || getRandomDefaultColor()}
         icon={editor.icon}
         onColorChange={editor.handleColorChange}
         onIconChange={editor.handleIconChange}
       />
-    </Suspense>
+    </PanelSuspense>
   )
 
   return (

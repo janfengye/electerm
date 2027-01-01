@@ -2,10 +2,10 @@
  * RDP clipboard file transfers. The remote pulls local File ranges on paste.
  * In the other direction, request and write one range at a time.
  */
-import safeJoin from '../../common/safe-join.js'
-import sanitizeFilename from '../../common/sanitize-filename.js'
-import uid from '../../common/uid.js'
-import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import safeJoin from '../../common/safe-join.ts'
+import sanitizeFilename from '../../common/sanitize-filename.ts'
+import uid from '../../common/uid.ts'
+import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
 
 const SIZE = 1
 const RANGE = 2

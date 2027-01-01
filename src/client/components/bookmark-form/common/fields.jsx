@@ -27,7 +27,7 @@ import SshHostSelector from './ssh-host-selector.jsx'
 import SshAuthTypeSelector from './ssh-auth-type-selector.jsx'
 import SshAuthSelector from './ssh-auth-selector.jsx'
 import CategorySelect from './category-select.jsx'
-import ExternalLink from '../../common/external-link.jsx'
+import ExternalLink from '../../common/external-link.tsx'
 const Fragment = React.Fragment
 const FormItem = Form.Item
 
@@ -193,7 +193,7 @@ function renderCustomItem (item, form, ctxProps) {
         />
       )
     case 'proxy':
-      return <ProxyField key={name} bookmarks={ctxProps.bookmarks} />
+      return <ProxyField key={name} rules={item.rules} bookmarks={ctxProps.bookmarks} />
     case 'vvFile':
       return <VvFileField key={name} form={form} />
     case 'hostCheck':

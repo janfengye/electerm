@@ -1,26 +1,22 @@
-import { pick } from 'lodash-es'
-import clone from '../../../common/to-simple-obj.js'
-import deepCopy from 'json-deep-copy'
 import {
   statusMap,
-  typeMap,
   isWin,
   isMac,
   terminalSerialType,
   paneMap
-} from '../../../common/constants.js'
-import getProxy from '../../../common/get-proxy.js'
-import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
-import { credentialOptions } from '../../../common/credential-provider-utils.js'
-import { refs, sharedSshRequests, pendingTabMoves } from '../../common/ref.js'
+} from '../../../common/constants.ts'
+import { terminalSessionOptions } from '../../../models/session.ts'
+import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.tsx'
+import { credentialOptions } from '../../../common/credential-provider-utils.ts'
+import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
-import { isTerminalReport } from '../attach-addon-custom.js'
-import { openTerminalSocket, ownSession, releaseSession } from '../terminal-transport.js'
-import { focusTerminalUnlessSearching } from '../terminal-render-recovery.mjs'
+import { openTerminalSocket, ownSession, releaseSession, releaseUnusedSession } from '../terminal-transport.js'
+import { bindTerminalSocket, installSocketSender, listenForSessionStatus } from '../terminal-socket-events.js'
+import { scheduleReconnect, cancelReconnect } from '../terminal-reconnect.js'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
@@ -34,21 +30,11 @@ import {
   clearNeedsInteractiveInput
 } from '../interactive-prompt-state.js'
 import { decideSessionEnd } from '../session-end.js'
-import { openBookmarkSession } from '../../../common/bookmark-password.js'
-import getSourceBookmark from '../../../common/get-source-bookmark.js'
+import { openBookmarkSession } from '../../../common/bookmark-password.ts'
+import getSourceBookmark from '../../../common/get-source-bookmark.ts'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
 
-function isPassiveMouseMotion (data) {
-  // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default
-  // binary encoding adds 32 to each byte, SGR sends decimal parameters.
-  if (data instanceof Uint8Array) {
-    return data.length === 6 && data[0] === 27 && data[1] === 91 && data[2] === 77 &&
-      ((data[3] - 32) & ~28) === 35
-  }
-  if (typeof data !== 'string' || !data.startsWith('\x1b[<')) return false
-  const match = /^(\d+);\d+;\d+M$/.exec(data.slice(3))
-  return match && (Number(match[1]) & ~28) === 35
-}
+const execKey = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
 
 // Expands \n \t \r \\ and \xHH hex byte escapes, used to let users type
 // control bytes (e.g. \x01 = Ctrl+A) in the serial "closeSequence" field.
@@ -157,85 +143,25 @@ export const socketMixin = {
     const move = pendingTabMoves.get(this.props.tab)
     if (move) return this.resumeTabMove(term, move)
     const { cols, rows } = term
-    const { config } = this.props
-    const { logName } = this.props
-    const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
-    const {
-      srcId, from = 'bookmarks',
-      type,
-      term: terminalType,
-      id
-    } = tab
-    const termType = type
-    const extra = this.props.sessionOptions
+    const { config, logName, sessionOptions } = this.props
+    const tab = window.store.applyProfileToTabs(this.props.tab || {})
+    const { srcId, from = 'bookmarks', id } = tab
     // A fresh attempt: any "needs input" mark belongs to the previous one.
     clearNeedsInteractiveInput(id)
-    // Determine if this is a local terminal (no host)
-    const isLocalType = !tab.host
-    // Build exec settings: only for local type, prefer tab settings over config
-    let execOpts = {}
-    let execPropName = 'execLinux'
-    if (isWin) {
-      execPropName = 'execWindows'
-    } else if (isMac) {
-      execPropName = 'execMac'
-    }
-    if (isLocalType) {
-      // Check flat properties on tab first (bookmark data), then fall back to config
-      if (tab[execPropName]) {
-        // Use bookmark's exec setting directly
-        execOpts = {
-          [execPropName]: tab[execPropName],
-          [`${execPropName}Args`]: tab[`${execPropName}Args`] || []
-        }
-      } else if (config[execPropName]) {
-        // Use global config exec settings
-        execOpts = {
-          [execPropName]: config[execPropName],
-          [`${execPropName}Args`]: config[`${execPropName}Args`] || []
-        }
-      }
-    }
-    const keepaliveInterval = tab.keepaliveInterval || config.keepaliveInterval
-    // Remember which executable this session actually spawned (profile- and
-    // bookmark-applied). `cd()` in term-attach needs the same answer to pick
-    // CMD vs PowerShell syntax; the global setting alone is not enough.
-    this.localShell = execOpts[execPropName] || ''
-    const opts = clone({
+    const { options: opts, localShell } = terminalSessionOptions(tab, config, {
       cols,
       rows,
-      term: terminalType || config.terminalType,
-      saveTerminalLogToFile: config.saveTerminalLogToFile,
-      ...tab,
-      ...extra,
-      ...execOpts,
       logName,
       sessionLogPath: this.state.logPath,
-      ...pick(config, [
-        'addTimeStampToTermLog',
-        'keepaliveCountMax',
-        'keyword2FA',
-        'debug'
-      ]),
-      keepaliveInterval,
-      tabId: id,
-      uid: id,
-      srcTabId: tab.id,
-      termType,
-      readyTimeout: config.sshReadyTimeout,
-      proxy: getProxy(tab, config),
-      type: tab.host
-        ? typeMap.remote
-        : typeMap.local
+      extra: sessionOptions,
+      execKey
     })
-    // Renderer-only state can contain a large serialized screen and must not
-    // cross the process boundary as part of the SSH connection options.
-    delete opts._reloadState
-    delete opts.runScripts
-    if (termType === terminalSerialType) {
+    // cd() uses the spawned executable to pick CMD or PowerShell syntax.
+    this.localShell = localShell
+    if (tab.type === terminalSerialType) {
       opts.encode = serialEncoding(this.props.tab.encode)
     }
-    if (isLocalType) {
+    if (!tab.host) {
       // The local pty is spawned in this directory (server/session-local.js).
       // A restored session resumes its saved cwd here instead of starting in
       // the bookmark directory and waiting for the startup queue to type a
@@ -254,8 +180,6 @@ export const socketMixin = {
     const source = sharedSshRequests.get(liveTab)
     sharedSshRequests.delete(liveTab)
     this.sshShareToken = null
-    // Only the explicit tab menu action can request a shared connection.
-    delete opts.shareFrom
     if (source) {
       opts.shareFrom = source
     } else {
@@ -277,17 +201,8 @@ export const socketMixin = {
           this.handleError({ message: text, from, srcId })
         }
       })
-    // Guard: component was unmounted while createTerm was pending.
-    // The child process is already running; connect briefly to trigger its cleanup.
     if (this.onClose) {
-      if (r?.attachToken) {
-        releaseSession(r)
-      } else if (r?.port) {
-        try {
-          const tmpSock = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
-          tmpSock.onopen = () => tmpSock.close()
-        } catch (_e) {}
-      }
+      releaseUnusedSession(r, window.et, port => this.buildWsUrl(port))
       return
     }
     if (typeof r === 'string' && r.includes('fail')) {
@@ -307,7 +222,7 @@ export const socketMixin = {
       return
     }
     if (!source) connectedToProvider(tab, this.credentials)
-    return this.attachSession(term, r, tab, { executable: opts[execPropName] })
+    return this.attachSession(term, r, tab, { executable: opts[execKey] })
   },
 
   async attachSession (term, r, tab, { moved, input, triggers, highlights, executable }) {
@@ -320,7 +235,7 @@ export const socketMixin = {
     this.port = r.port
     this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
-    refs.get('sftp-' + id)?.initData(id, r.port, r)
+    getSftpRef(id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
     if (tab.enableSsh === false) {
@@ -348,53 +263,7 @@ export const socketMixin = {
     )
     term.loadAddon(this.keywordAddon)
     const socket = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
-    socket.onclose = this.oncloseSocket
-    socket.onerror = this.onerrorSocket
-    this.socket = socket
-    this.initSocketEvents()
-    this.trackSessionStatus(socket)
-    this.term = term
-    if (desktop) {
-      socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
-      socket.addEventListener('reattached', () => {
-        this.setState({ reattaching: false })
-        this.attachAddon?.flushMoveReports()
-        this.triggerManager?.engine.resumeMove()
-        if (this.supportsLocalCwd) this.setLocalCwdFollow(this.props.sftpPathFollowSsh)
-      })
-    }
-    socket.onopen = async () => {
-      // attach addon is a dynamic import too — report a failed chunk fetch
-      // instead of leaving an unhandled rejection behind
-      try {
-        await this.initAttachAddon()
-        if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
-        if (this.supportsLocalCwd && this.props.sftpPathFollowSsh) this.setLocalCwdFollow(true)
-        if (moved) {
-          this.attachAddon.restoreMoveInputState(input)
-          this.triggerManager?.engine.resumeMove(triggers)
-          if (tab.keepaliveEnabled) this.setKeepalive(true)
-          this.resumingMove = false
-        } else {
-          this.startupQueue.runInitScript(executable)
-        }
-        if (tab.enableSsh !== false) {
-          this.setStatus(statusMap.success)
-          // First focus follows the React commit that enables xterm input.
-          this.setState({ loading: false }, () => {
-            // A settings field may have taken focus while the connection opened.
-            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) {
-              focusTerminalUnlessSearching(term)
-            }
-          })
-        }
-      } catch (e) {
-        console.error(e)
-        this.handleError({ message: e.message })
-        socket.close()
-      }
-    }
-    // term.onRrefresh(this.onRefresh)
+    bindTerminalSocket(this, term, socket, { desktop, tab, moved, input, triggers, executable })
     term.onResize(this.onResizeTerminal)
     // xterm 6.x exposes buffer change as a public event (IBufferNamespace.onBufferChange).
     // Previously this reached into the private _onBufferChange._listeners array.
@@ -446,27 +315,7 @@ export const socketMixin = {
   },
 
   initSocketEvents () {
-    const originalSend = this.socket.send
-    // Serial control commands address a single device, even with broadcast
-    // input enabled. Preserve the transport's own sender for that path.
-    this.sendControl = originalSend.bind(this.socket)
-    this.socket.send = (data) => {
-      // Only defer the local PTY write. Broadcast to the targets selected
-      // at keydown, exactly once, even if focus changes before the prompt.
-      if (!this.attachAddon?.holdInterruptInput?.(data, this.sendControl) &&
-          originalSend.call(this.socket, data) === false) return
-
-      // Keyboard input, quick commands and broadcast writes can all change
-      // the line while SFTP is busy. Focus and cursor reports do not.
-      if (this.invalidateImagePaste && data.length !== 0 && !isTerminalReport(data) && !isPassiveMouseMotion(data)) {
-        this.invalidateImagePaste()
-      }
-
-      // Query replies belong only to the terminal parsing the query. Outside
-      // a write, a modified F3 can have the same bytes as a cursor report.
-      if (this.attachAddon?._pendingWrite && isTerminalReport(data)) return
-      this.broadcastSocketData(data)
-    }
+    installSocketSender(this)
   },
 
   setLocalCwdFollow (enabled) {
@@ -476,32 +325,7 @@ export const socketMixin = {
   },
 
   trackSessionStatus (socket) {
-    socket.addEventListener('message', (ev) => {
-      if (typeof ev.data !== 'string') {
-        return
-      }
-      let msg
-      try {
-        msg = JSON.parse(ev.data)
-      } catch (_e) {
-        return
-      }
-      if (msg?.action === 'local-cwd') {
-        if (this.socket === socket && this.supportsLocalCwd && this.props.sftpPathFollowSsh &&
-            typeof msg.cwd === 'string' && msg.cwd.startsWith('/')) {
-          this.setCwd(msg.cwd)
-        }
-        return
-      }
-      if (!msg || msg.action !== 'session-exit') {
-        return
-      }
-      this.sessionExit = {
-        known: msg.known === true,
-        code: typeof msg.code === 'number' ? msg.code : null,
-        signal: msg.signal || null
-      }
-    })
+    listenForSessionStatus(this, socket)
   },
 
   /**
@@ -528,7 +352,7 @@ export const socketMixin = {
   },
 
   getBroadcastTargets () {
-    return captureBroadcastTargets(this, window.refs)
+    return captureBroadcastTargets(this, refs)
   },
 
   broadcastSocketData (data, targets = this.getBroadcastTargets()) {
@@ -565,43 +389,11 @@ export const socketMixin = {
   },
 
   scheduleAutoReconnect (delay = 3000) {
-    clearTimeout(this.timers.reconnectTimer)
-    clearInterval(this.timers.reconnectCountdown)
-    const seconds = Math.round(delay / 1000)
-    this.setState({ reconnectCountdown: seconds })
-    let remaining = seconds
-    this.timers.reconnectCountdown = setInterval(() => {
-      remaining -= 1
-      if (remaining <= 0) {
-        clearInterval(this.timers.reconnectCountdown)
-        this.timers.reconnectCountdown = null
-      }
-      this.setState({ reconnectCountdown: remaining <= 0 ? null : remaining })
-    }, 1000)
-    this.timers.reconnectTimer = setTimeout(() => {
-      clearInterval(this.timers.reconnectCountdown)
-      this.timers.reconnectCountdown = null
-      this.setState({ reconnectCountdown: null })
-      if (
-        this.onClose ||
-        !this.props.config.autoReconnectTerminal ||
-        // re-checked here: the prompt may have been taken back while the
-        // countdown was running, and its message races the socket close
-        needsInteractiveInput(this.props.tab.id)
-      ) {
-        return
-      }
-      const reconnectCount = (this.props.tab.autoReConnect || 0) + 1
-      this.props.reloadTab({ ...this.props.tab, autoReConnect: reconnectCount })
-    }, delay)
+    scheduleReconnect(this, delay)
   },
 
   handleCancelAutoReconnect () {
-    clearTimeout(this.timers.reconnectTimer)
-    clearInterval(this.timers.reconnectCountdown)
-    this.timers.reconnectTimer = null
-    this.timers.reconnectCountdown = null
-    this.setState({ reconnectCountdown: null })
+    cancelReconnect(this)
   },
 
   handleCancel () {

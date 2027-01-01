@@ -10,7 +10,7 @@ import {
 import defaultSettings from '../../../common/default-setting'
 import encodes from '../common/encodes'
 import { isEmpty } from 'lodash-es'
-import { hasCredentialProvider } from '../../../common/credential-provider.jsx'
+import { hasCredentialProvider } from '../../../common/credential-provider.tsx'
 
 const e = window.translate
 
@@ -212,7 +212,8 @@ export const commonFields = {
 
   proxy: {
     type: 'proxy',
-    name: '__proxy__',
+    name: 'proxy',
+    rules: [{ max: 1024, message: '1024 chars max' }],
     label: () => e('proxy')
   },
 

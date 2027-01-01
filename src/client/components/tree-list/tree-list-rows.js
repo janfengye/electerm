@@ -1,9 +1,9 @@
-import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
+import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.ts'
 import {
   parseSearchKeywords,
   hasSearchKeywords,
   matchesSearchKeywords
-} from '../../common/search-keywords.js'
+} from '../../common/search-keywords.ts'
 
 // Prefix the row kind so numeric IDs cannot collide with arbitrary text IDs
 // in keyboard navigation, click selection or React's virtual list keys.

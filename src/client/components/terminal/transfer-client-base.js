@@ -3,11 +3,12 @@
  * Provides common functionality for UI interactions and server communication
  */
 
-import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
-import { checkWritableDirectory } from '../../common/check-writable-directory.js'
+import { chooseSaveDirectory } from '../../common/choose-save-folder.ts'
+import { openDialog } from '../../services/dialogs.ts'
+import { checkWritableDirectory } from '../../common/check-writable-directory.ts'
 import { getLocalFileInfo } from '../sftp/file-read.js'
 import { isAbsoluteLocalPath } from './local-path-links.js'
-import { isWin } from '../../common/platform.js'
+import { isWin } from '../../common/platform.ts'
 
 /**
  * TransferClientBase class - abstract base for file transfer protocols
@@ -224,7 +225,7 @@ export class TransferClientBase {
         'treatPackageAsDirectory',
         'dontAddToRecent'
       ]
-      files = await window.api.openDialog({
+      files = await openDialog({
         title,
         message,
         properties,

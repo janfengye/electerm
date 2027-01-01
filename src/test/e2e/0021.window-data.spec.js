@@ -18,6 +18,45 @@ async function twoWindows (app) {
   return [first, second]
 }
 
+test('a reloading window uses peer edits made after its startup reads and before mounting', async () => {
+  const app = await electron.launch(appOptions)
+  const { promise: paused, resolve: resume } = Promise.withResolvers()
+  try {
+    const [first, peer] = await twoWindows(app)
+    await peer.evaluate(() => {
+      const { store } = window
+      store.addItems(['old', 'new'].map(id => ({ id, type: 'local', title: id })), 'bookmarks')
+      store.setConfig({ onStartSessions: ['old'] })
+    })
+    await first.waitForFunction(() => window.store.bookmarksMap.has('new') && window.store.config.onStartSessions[0] === 'old')
+    // Pause only the UI bundle. basic.js can still read the profile and
+    // receive changes from the other window before the store exists.
+    await first.route('**/js/electerm-*.js', async route => {
+      await paused
+      await route.continue()
+    })
+    await first.reload({ waitUntil: 'commit' })
+    await first.waitForFunction(() => window.et?.desktopStartup, null, { timeout: 10000 })
+    await first.evaluate(async () => {
+      const { init, tables } = window.et.desktopStartup
+      await Promise.all([init, tables])
+      window.changes = []
+      window.pre.ipcOnEvent('profile-change', (_, name) => window.changes.push(name))
+    })
+    await peer.evaluate(() => {
+      window.store.editItem('new', { title: 'updated' }, 'bookmarks')
+      window.store.setConfig({ onStartSessions: ['new'] })
+    })
+    await first.waitForFunction(() => window.changes.includes('bookmarks') && window.changes.includes('config'))
+    resume()
+    await ready(first)
+    expect(await first.evaluate(() => window.store.tabs.map(t => [t.srcId, t.title]))).toEqual([['new', 'updated']])
+  } finally {
+    resume()
+    await app.close()
+  }
+})
+
 test('two windows keep independent edits and apply later saves without reviving deleted bookmarks', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -158,6 +197,9 @@ test('closing the importing window between watcher restarts cannot leave a parti
     const closed = first.waitForEvent('close')
     await first.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
     await closed
+    // The close event can precede Chromium releasing the import's Web Lock.
+    // Interval sync uses ifAvailable and would skip that attempt.
+    await second.evaluate(() => navigator.locks.request('electerm-auto-sync', () => {}))
     expect(await upload()).toEqual([[true, 23]])
   } finally {
     await app.close()

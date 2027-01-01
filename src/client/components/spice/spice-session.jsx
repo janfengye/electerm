@@ -1,9 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
-import getProxy from '../../common/get-proxy.js'
+import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
-import clone from '../../common/to-simple-obj'
 import { handleErr } from '../../common/fetch'
 import {
   statusMap
@@ -12,8 +11,8 @@ import {
   ReloadOutlined
 } from '@ant-design/icons'
 import * as ls from '../../common/safe-local-storage'
-import { credentialsFromProvider } from '../../common/credential-provider.jsx'
-import { credentialOptions } from '../../common/credential-provider-utils.js'
+import { credentialsFromProvider } from '../../common/credential-provider.tsx'
+import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
 import { eventToRemotePos } from '../common/remote-pointer'
@@ -226,20 +225,9 @@ export default class SpiceSession extends PureComponent {
     // none saved
     Object.assign(tab, credentialOptions(await credentialsFromProvider(tab), 'spice'))
     const {
-      type,
-      term: terminalType,
       password
     } = tab
-    const opts = clone({
-      term: terminalType || config.terminalType,
-      tabId: id,
-      uid: tab.id,
-      srcTabId: tab.id,
-      termType: type,
-      ...tab,
-      proxy: getProxy(tab, config),
-      readyTimeout: tab.readyTimeout ?? config.sshReadyTimeout
-    })
+    const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
     const r = await createTerm(opts, lifetime.signal)

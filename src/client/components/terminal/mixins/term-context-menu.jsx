@@ -1,18 +1,18 @@
 import { Input } from 'antd'
 import Modal from '../../common/modal'
-import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
-import createSftp from '../../../common/sftp.js'
+import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.ts'
+import createSftp from '../../../common/sftp.ts'
 import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
-import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
+import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.ts'
 import iconsMap from '../../sys-menu/icons-map.jsx'
-import { refs, refsStatic } from '../../common/ref.js'
+import { refsStatic, getSftpRef } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'
-import { isAIDisabled } from '../../../common/ai-feature.js'
+import { isAIDisabled } from '../../../common/ai-feature.ts'
 import {
   getRightClickBehavior,
   rightClickBehaviors
-} from '../../../common/right-click-behavior.js'
+} from '../../../common/right-click-behavior.ts'
 import {
   isMouseTrackingActive,
   shouldForwardRightClick
@@ -347,7 +347,7 @@ export const contextMenuMixin = {
       if (!png || !connected()) return
       // A shell and its file pane can already occupy every SSH session slot.
       // Only borrow a client belonging to this exact connection.
-      const pane = refs.get('sftp-' + pid)
+      const pane = getSftpRef(pid)
       let client
       if (pane && pane.sessionEndpoint === sessionEndpoint) {
         client = pane.sftp || await pane.connection
@@ -442,7 +442,7 @@ export const contextMenuMixin = {
     )
   },
 
-  // ---- shortcut handlers, wired up by shortcutExtend ----
+  // ---- shortcut handlers, dispatched by handleKeyboardEvent ----
   clearShortcut (e) {
     e.stopPropagation()
     this.onClear()

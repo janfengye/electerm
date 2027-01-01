@@ -2,9 +2,10 @@
  * load data from db
  */
 
-import { dbNames, fetchInitDataAll } from '../common/db'
+import { dbNames, desktopDbNames } from '../common/db-names.ts'
+import { fetchInitDataAll } from '../common/db'
 import { dismissLoading } from '../common/dismiss-loading'
-import { resolveLaunchFile } from '../common/resolve.js'
+import { resolveLaunchFile } from '../common/resolve.ts'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey, windowStorageKeys } from '../common/constants'
@@ -12,6 +13,7 @@ import { getItemJSON, safeGetItemJSON, restoreWindowStorage } from '../common/sa
 import { initWindowState } from './init-state'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
+import { preloadDefaultTerminal } from '../components/terminal/xterm-loader.js'
 import defaultSettings from '../common/default-setting'
 import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
@@ -19,14 +21,10 @@ import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
 import { observeProfile } from './profile-sync'
 import { scheduleStartupTasks } from './startup-tasks.js'
-import { initWidgetAssets } from '../common/widget-assets.js'
+import { initWidgetAssets } from '../common/widget-assets.ts'
 import { parseQuickConnect } from '../common/parse-quick-connect'
-import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
-import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
-import fs from '../common/fs'
-import { parseVv, describeVv } from '../common/parse-vv'
-import { vvToTab } from '../common/vv-to-tab'
+import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 
 function getHost (argv, opts) {
   const arr = argv
@@ -48,54 +46,9 @@ function getHost (argv, opts) {
   return {}
 }
 
-/**
- * Open a .vv (virt-viewer) connection file as a new Spice session.
- *
- * Used when electerm is handed a file from outside:
- *   electerm /path/to/console.vv
- *
- * This opens a session, it does not import a bookmark. For a Proxmox file that
- * is the only shape that can work at all: the signed proxy ticket it carries is
- * refused by the node's :3128 daemon once it is more than about 40 seconds old,
- * so a bookmark saved from one could never connect.
- *
- * The parse itself is shared with the bookmark form's "Load .vv file" button --
- * src/client/common/parse-vv.js is the single implementation.
- *
- * @param {Object} store
- * @param {string} filePath - absolute path, resolved in the main process
- * @returns {Promise<Object|null>} the parse result, or null on failure
- */
 export async function openVvFile (store, filePath) {
-  console.debug('opening .vv file', filePath)
-  let text
-  try {
-    // fs.readFile resolves the file as a utf8 string (src/app/lib/fs.js)
-    text = await fs.readFile(filePath)
-  } catch (err) {
-    message.error('cannot read ' + filePath + ': ' + err.message)
-    return null
-  }
-  const parsed = parseVv(text)
-  if (!parsed.ok) {
-    message.error(describeVv(parsed) + ' (' + filePath + ')')
-    return null
-  }
-  const tab = vvToTab(parsed, { filePath })
-  console.debug('.vv file -> tab', tab)
-  // A file that did not come from a person clicking through a form gets no
-  // chance to read a hint, so anything dropped from it has to be said out loud.
-  if (parsed.warnings.length) {
-    console.debug('.vv warnings', parsed.warnings)
-  }
-  if (parsed.ignored.length) {
-    message.warning(
-      parsed.ignored.length + ' option(s) in this .vv were skipped: ' +
-        parsed.ignored.map(d => d.key).join(', ')
-    )
-  }
-  store.ipcOpenTab(tab)
-  return parsed
+  const vv = await import('./open-vv-file.js')
+  return vv.openVvFile(store, filePath)
 }
 
 export async function addTabFromCommandLine (store, opts) {
@@ -234,8 +187,12 @@ export async function addTabFromCommandLine (store, opts) {
   }
 }
 
-export default (Store) => {
-  Store.prototype.openInitSessions = async function () {
+// The import hint and preview can open together. Share only an in-flight
+// read so a later Reload always picks up changes to the file.
+let sshConfigRequest
+
+export default {
+  async openInitSessions () {
     const { store } = window
     const initialTab = !window.et.isWebApp && await window.pre.runGlobalAsync('getInitialTab')
     const { restoreSessionOnStart, onStartSessions, initDefaultTabOnStart } = store.config
@@ -268,11 +225,9 @@ export default (Store) => {
       window.pre.runSync('setLoadTime', store.loadTime)
     }
     return !!initialTab
-  }
-  // The import hint and preview can open together. Share only an in-flight
-  // read so a later Reload always picks up changes to the file.
-  let sshConfigRequest
-  Store.prototype.fetchSshConfigItems = function () {
+  },
+
+  fetchSshConfigItems () {
     if (!sshConfigRequest) {
       sshConfigRequest = window.pre.runGlobalAsync('loadSshConfig')
         .catch(err => {
@@ -286,13 +241,15 @@ export default (Store) => {
         .finally(() => { sshConfigRequest = null })
     }
     return sshConfigRequest
-  }
-  Store.prototype.confirmLoad = function () {
+  },
+
+  confirmLoad () {
     window.store.configLoaded = true
-  }
-  Store.prototype.initApp = async function () {
+  },
+
+  async initApp (startup) {
     const { store } = window
-    const globs = window.et.globs || await window.pre.runGlobalAsync('init')
+    const globs = window.et.globs || await (startup?.init || window.pre.runGlobalAsync('init'))
     // Web hosts supply a map here. Desktop already has its startup dictionary.
     if (globs.langMap) window.langMap = globs.langMap
     store.installSrc = globs.installSrc
@@ -302,28 +259,32 @@ export default (Store) => {
     store.widgetLogPath = globs.widgetLogPath || ''
     window.et.restoreWindow = globs.restoreWindow
     store._config = globs.config
-    // A locked window may have been sitting at the password prompt while
-    // another window edited the profile.
-    if (window.et.globs && !window.et.isWebApp) {
+    // Preferences can change while loading the UI or waiting for login.
+    if ((window.et.globs || startup?.refreshConfig) && !window.et.isWebApp) {
       Object.assign(store._config, await window.pre.runGlobalAsync('readProfile', 'config'))
     }
+    preloadDefaultTerminal(store)
     window.et.menuAccelerators = globs.menuAccelerators || []
     window.et.langs = globs.langs
     store.zoom(store.config.zoom, false, true)
     await initWsCommon()
-  }
-  Store.prototype.initData = async function () {
+  },
+
+  async initData () {
     const { store } = window
     store.initLoadingData = true
     try {
       const profile = observeProfile(store)
-      const names = profile ? [...dbNames, 'addressBookmarksLocal'] : dbNames
+      const preload = window.et.desktopStartup
+      delete window.et.desktopStartup
+      const startup = preload && await preload.take()
+      const names = profile ? desktopDbNames : dbNames
       // Dispatch init first to authorize this document. The DB read still
       // overlaps the common websocket handshake inside initApp.
       const [, ext, snapshot] = await Promise.all([
-        store.initApp(),
-        fetchInitDataAll(names),
-        profile && window.pre.runGlobalAsync('windowStorage')
+        store.initApp(startup),
+        fetchInitDataAll(names, startup?.tables),
+        profile && (startup?.storage || window.pre.runGlobalAsync('windowStorage'))
       ])
       if (profile) {
         // A fresh window can reuse a closed window's slot. Reset both the
@@ -397,31 +358,37 @@ export default (Store) => {
       scheduleStartupTasks(store)
     } catch (err) {
       store.initLoadingData = false
+      store.startupFailed = true
       dismissLoading()
       store.onError(err)
     }
-  }
-  Store.prototype.initCommandLine = async function () {
+  },
+
+  async initCommandLine () {
     const opts = await window.pre.runGlobalAsync('initCommandLine')
     addTabFromCommandLine(window.store, opts).catch(window.store.onError)
     return opts?.options?.mcp
-  }
-  Store.prototype.addTabFromCommandLine = (event, opts) => {
-    addTabFromCommandLine(window.store, opts)
-  }
-  Store.prototype.checkPendingDeepLink = async function () {
+  },
+
+  addTabFromCommandLine (event, opts) {
+    addTabFromCommandLine(window.store, opts).catch(window.store.onError)
+  },
+
+  async checkPendingDeepLink () {
     const pending = await window.pre.runGlobalAsync('getPendingDeepLink')
     if (pending) {
       window.store.ipcOpenTab(pending)
     }
-  }
-  Store.prototype.checkPendingVvFile = async function () {
+  },
+
+  async checkPendingVvFile () {
     const pending = await window.pre.runGlobalAsync('getPendingVvFile')
     if (pending) {
-      addTabFromCommandLine(window.store, pending)
+      addTabFromCommandLine(window.store, pending).catch(window.store.onError)
     }
-  }
-  Store.prototype.parseQuickConnect = function (url) {
+  },
+
+  parseQuickConnect (url) {
     return parseQuickConnect(url)
   }
 }

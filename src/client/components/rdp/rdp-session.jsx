@@ -1,10 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
-import getProxy from '../../common/get-proxy.js'
+import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
-import deepCopy from 'json-deep-copy'
 import { pick } from 'lodash-es'
-import clone from '../../common/to-simple-obj'
 import { handleErr } from '../../common/fetch'
 import {
   statusMap
@@ -32,8 +30,8 @@ import SwitchLabel from '../common/switch'
 import HelpIcon from '../common/help-icon'
 import Modal from '../common/modal'
 import RdpCredForm from './rdp-cred-form'
-import { credentialsFromProvider, connectedToProvider } from '../../common/credential-provider.jsx'
-import { credentialOptions } from '../../common/credential-provider-utils.js'
+import { credentialsFromProvider, connectedToProvider } from '../../common/credential-provider.tsx'
+import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import { FileTransferManager, createFileLogger } from './file-transfer'
 import { notification } from '../common/notification'
 import message from '../common/message'
@@ -166,7 +164,7 @@ export default class RdpSession extends PureComponent {
     const { config } = this.props
     const { id } = this.props
     const tab = {
-      ...window.store.applyProfileToTabs(deepCopy(this.props.tab || {})),
+      ...window.store.applyProfileToTabs(this.props.tab || {}),
       ...credOverride
     }
     // a bookmark that asks a password manager for its password, when it has
@@ -185,20 +183,7 @@ export default class RdpSession extends PureComponent {
       })
       return
     }
-    const {
-      type,
-      term: terminalType
-    } = tab
-    const opts = clone({
-      term: terminalType || config.terminalType,
-      tabId: id,
-      uid: tab.id,
-      srcTabId: tab.id,
-      termType: type,
-      ...tab,
-      proxy: getProxy(tab, config),
-      readyTimeout: tab.readyTimeout ?? config.sshReadyTimeout
-    })
+    const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
     const r = await createTerm(opts, lifetime.signal)

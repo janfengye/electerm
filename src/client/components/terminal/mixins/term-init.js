@@ -1,21 +1,13 @@
-import {
-  loadTerminal,
-  loadFitAddon,
-  loadSerializeAddon,
-  loadSearchAddon,
-  loadLigaturesAddon,
-  loadUnicode11Addon,
-  loadImageAddon
-} from '../xterm-loader.js'
+import { loadTerminalDependencies } from '../xterm-loader.js'
 import { isEqual, throttle } from 'lodash-es'
 import { CommandTrackerAddon } from '../command-tracker-addon.js'
 import { Osc52Addon } from '../osc52-addon.js'
-import { rendererTypes } from '../../../common/constants.js'
-import { isWin } from '../../../common/platform.js'
+import { rendererTypes } from '../../../common/constants.ts'
+import { isWin } from '../../../common/platform.ts'
 import { fileUrlToPath } from '../local-path-links.js'
 import { refsStatic } from '../../common/ref.js'
-import keyControlPressed from '../../../common/key-control-pressed.js'
-import { listenOscNotifications } from '../../../common/osc-notification.js'
+import keyControlPressed from '../../../common/key-control-pressed.ts'
+import { listenOscNotifications } from '../../../common/osc-notification.ts'
 
 /**
  * How many matches the search addon highlights (and reports) at once. Its
@@ -39,15 +31,8 @@ export const initMixin = {
     // on DOM, and the lifecycle controller activates WebGL lazily once it is
     // really visible and re-applies the theme there.
     const tc = this.getRendererThemeConfig(rendererTypes.dom)
-    const [Terminal, FitAddon, SerializeAddon, SearchAddon, LigaturesAddon, Unicode11Addon, ImageAddon] = await Promise.all([
-      loadTerminal(),
-      loadFitAddon(),
-      loadSerializeAddon(),
-      loadSearchAddon(),
-      loadLigaturesAddon(),
-      loadUnicode11Addon(),
-      tab.enableTerminalImage ? loadImageAddon() : null
-    ])
+    const [Terminal, FitAddon, SerializeAddon, SearchAddon, LigaturesAddon, Unicode11Addon, ImageAddon] =
+      await loadTerminalDependencies(tab.enableTerminalImage)
     const term = new Terminal({
       allowProposedApi: true,
       // Old configs or imports can contain a fractional line count.
@@ -161,7 +146,7 @@ export const initMixin = {
       this.applyTerminalTheme()
     }
     term.onSelectionChange(this.onSelectionChange)
-    term.attachCustomKeyEventHandler(this.handleKeyboardEvent.bind(this))
+    term.attachCustomKeyEventHandler(this.handleKeyboardEvent)
     this.initOsc8LinkHandler(term)
     // Every terminal starts on the built-in DOM renderer; only a really
     // visible one gets WebGL, activated lazily by the lifecycle controller on

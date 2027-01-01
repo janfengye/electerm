@@ -1,9 +1,7 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
-import getProxy from '../../common/get-proxy.js'
+import { graphicsSessionOptions } from '../../models/session.ts'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
-import deepCopy from 'json-deep-copy'
-import clone from '../../common/to-simple-obj'
 import { handleErr } from '../../common/fetch'
 import {
   statusMap
@@ -19,8 +17,8 @@ import Modal from '../common/modal'
 import { copy, readClipboard } from '../../common/clipboard'
 import VncForm from './vnc-form'
 import { VncClipboardSync } from './clipboard-sync.js'
-import { credentialsFromProvider } from '../../common/credential-provider.jsx'
-import { credentialOptions } from '../../common/credential-provider-utils.js'
+import { credentialsFromProvider } from '../../common/credential-provider.tsx'
+import { credentialOptions } from '../../common/credential-provider-utils.ts'
 import RemoteFloatControl from '../common/remote-float-control'
 import RemoteSessionShell from '../common/remote-session-shell'
 import './vnc.styl'
@@ -221,13 +219,11 @@ export default class VncSession extends PureComponent {
     })
     const { config } = this.props
     const { id } = this.props
-    const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
+    const tab = window.store.applyProfileToTabs(this.props.tab || {})
     // a bookmark that asks a password manager for its password, when it has
     // none saved: noVNC and the proxy both take it from here
     Object.assign(tab, credentialOptions(await credentialsFromProvider(tab), 'vnc'))
     const {
-      type,
-      term: terminalType,
       viewOnly = false,
       scaleViewport = true,
       clipViewport = false,
@@ -238,16 +234,7 @@ export default class VncSession extends PureComponent {
       username,
       password
     } = tab
-    const opts = clone({
-      term: terminalType || config.terminalType,
-      tabId: id,
-      uid: tab.id,
-      srcTabId: tab.id,
-      termType: type,
-      ...tab,
-      proxy: getProxy(tab, config),
-      readyTimeout: tab.readyTimeout ?? config.sshReadyTimeout
-    })
+    const opts = graphicsSessionOptions(tab, config, id)
     if (lifetime.signal.aborted) return
     const r = await createTerm(opts, lifetime.signal)
       .catch(err => {

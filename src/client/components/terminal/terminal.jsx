@@ -1,4 +1,4 @@
-import { Component, createRef } from 'react'
+import { createRef } from 'react'
 import { isEqual, pick } from 'lodash-es'
 import {
   Spin,
@@ -10,14 +10,14 @@ import './terminal.styl'
 import {
   paneMap,
   connectionMap
-} from '../../common/constants.js'
+} from '../../common/constants.ts'
 import {
   AimOutlined
 } from '@ant-design/icons'
 import { refs, pendingTabMoves } from '../common/ref.js'
 import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
-import createDefaultLogPath from '../../common/default-log-path.js'
+import createDefaultLogPath from '../../common/default-log-path.ts'
 import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
 import SessionStatusOverlay from './session-status-overlay.jsx'
@@ -27,23 +27,9 @@ import TerminalSelectText from './terminal-select-text.jsx'
 import { StartupQueue } from './startup-queue.js'
 import { detectRemoteShell } from './shell-detect.js'
 import { hasStartupPrompt } from './idle-shell.js'
-import { shortcutExtend, shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
-import { applyMixins } from './mixins/index.js'
-import { initMixin } from './mixins/term-init.js'
-import { resizeMixin } from './mixins/term-resize.js'
-import { themeMixin } from './mixins/term-theme.js'
-import { attachMixin } from './mixins/term-attach.js'
-import { socketMixin } from './mixins/term-socket.js'
+import { TerminalComponent } from './mixins/index.js'
 import { clearNeedsInteractiveInput } from './interactive-prompt-state.js'
-import { configMixin } from './mixins/term-config.jsx'
-import { contextMenuMixin } from './mixins/term-context-menu.jsx'
-import { viewPauseMixin } from './mixins/term-view-pause.js'
-import { contentMixin } from './mixins/term-content.js'
-import { logMixin } from './mixins/term-log.jsx'
-import { touchMixin } from './mixins/term-touch.js'
-import { fileDropMixin } from './mixins/term-file-drop.js'
-import { suggestionsMixin } from './mixins/term-suggestions.js'
-import { shouldOpenContextMenu } from '../../common/right-click-behavior.js'
+import { shouldOpenContextMenu } from '../../common/right-click-behavior.ts'
 import { logTerminalRender } from './terminal-render-diagnostics.mjs'
 import {
   getWebglCircuitSnapshot,
@@ -52,27 +38,9 @@ import {
 
 const e = window.translate
 
-// The terminal behaviour, grouped by concern - see ./mixins/index.js
-const mixins = [
-  initMixin,
-  resizeMixin,
-  themeMixin,
-  attachMixin,
-  socketMixin,
-  configMixin,
-  contextMenuMixin,
-  contentMixin,
-  viewPauseMixin,
-  logMixin,
-  touchMixin,
-  fileDropMixin,
-  suggestionsMixin
-]
-
-class Term extends Component {
+class Term extends TerminalComponent {
   constructor (props) {
     super(props)
-    applyMixins(this, mixins)
     const snapshot = pendingTabMoves.get(props.tab)?.snapshot
     this.state = {
       loading: true,
@@ -548,4 +516,4 @@ class Term extends Component {
   }
 }
 
-export default shortcutDescExtend(shortcutExtend(Term))
+export default Term
