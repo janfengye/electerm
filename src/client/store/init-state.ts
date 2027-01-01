@@ -39,13 +39,21 @@ import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
 import { loadLayoutSplits } from './layout'
 import * as appWindow from '../services/window.ts'
-import type { getAIConfigName } from '../common/ai-feature'
+import type { AIConfig } from '../components/ai/ai-config-props'
+import type { AIContextInfo } from '../components/ai/ai-context'
+import type { ChatEntry } from './ai-chat'
+import type { InstalledWidget, WidgetInstance, AutoRunWidget } from '../types/widgets'
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { SettingName } from '../common/db-names'
+import type { TriggerInput } from './trigger'
+import type { FileTransfer, TransferHistory, TransferTab } from '../models/transfer'
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
-import type { TerminalTheme } from '../common/terminal-theme'
-import type { Endpoint, Profile } from '../models/profile'
+import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
+import type { Tunnel } from '../types/bookmark-form'
+import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
+import type { StoredWorkspace } from './workspace'
+import type { ActiveRemoteSession, HostPreferences, PasswordMode, RemoteInvitation, RemoteLimit, RemoteStep, TrustedServer } from '../types/remote-desktop'
 import type { StoreConfig } from '../types/platform'
 
 const e = window.translate
@@ -54,37 +62,71 @@ const e = window.translate
 export type StoreRecord = Record<string, unknown>
 export type BookmarkId = DataId
 
-export interface BookmarkGroup extends Identified {
-  title: string
+export interface AddressBookmark extends Identified {
+  addr: string
+  host: string
+  isGlobal?: boolean
+}
+
+// Older tables can contain leaf groups with no child list.
+export interface StoredBookmarkGroup extends Identified {
+  level?: number
+  icon?: unknown
+  title?: string
   color?: string
   bookmarkIds: BookmarkId[]
+  bookmarkGroupIds?: BookmarkId[]
+}
+
+export interface BookmarkGroup extends StoredBookmarkGroup {
   bookmarkGroupIds: BookmarkId[]
 }
 
 type SavedCommand = Parameters<typeof bookmarkCommandLabel>[0]
-type CommandStep = Parameters<typeof stepDelay>[0]
+export type CommandStep = Parameters<typeof stepDelay>[0]
 
 // The store edits concrete steps. The runner also accepts sparse, readonly input.
-interface QuickCommand extends SavedCommand, StoreRecord {
+export interface QuickCommand extends SavedCommand {
   commands?: CommandStep[]
   labels?: string[]
   clickCount?: number
+  shortcut?: string
+  isRecorded?: boolean
 }
 
-interface Bookmark extends Endpoint {
+export interface Bookmark extends Endpoint {
+  terminalBackground?: Partial<import('../types/bookmark-form').TerminalBackgroundDefaults>
   id: BookmarkId
   hasHopping?: boolean
   quickCommands?: QuickCommand[]
+  triggers?: TriggerInput[]
 }
 
 // addTab normalizes these fields before a tab enters the store. Protocols
 // supply additional fields, and local tabs may have no explicit type.
 export interface StoreTab extends Bookmark {
+  autoReConnect?: number
+  remoteRoom?: string
+  remoteFingerprint?: string
   id: string
   batch: number
+  triggerOverrides?: Partial<Record<DataId, boolean>>
   tabCount: number
   from?: string
   srcId?: BookmarkId
+  titleTemp?: string
+  isEditting?: boolean
+  sshTunnelResults?: {
+    id?: DataId
+    sshTunnel: Tunnel
+    temporary?: boolean
+    status?: 'stopped' | 'starting' | 'running' | 'stopping' | 'error'
+    error?: string
+  }[]
+  autoTitle?: boolean
+  oscTitle?: string
+  sftpCreated?: boolean
+  _reloadState?: { cwd?: string, screen?: string }
   isTransporting?: boolean
   isPinned?: boolean
   keepaliveEnabled?: boolean
@@ -95,17 +137,46 @@ export interface StoreTab extends Bookmark {
   sshSftpSplitView?: boolean
 }
 
+export interface TerminalInfoData {
+  pid: string
+  id: string
+  logName: string
+  // Terminal.isRemote() returns the host. Local info can omit it after a deep copy.
+  isRemote?: StoreTab['host']
+  isActive: boolean
+}
+
+export interface HistoryEntry {
+  id: DataId
+  tab?: Partial<StoreTab>
+  time?: number
+  count?: number
+}
+
+interface UpgradeInfo extends StoreRecord {
+  error?: string
+  remoteVersion?: string
+  releaseInfo?: Awaited<ReturnType<typeof import('../common/update-check').getLatestReleaseInfo>>
+  canAutoUpgrade?: string | boolean
+  showUpgradeModal?: boolean
+  upgradePercent?: number
+  checkingRemoteVersion?: boolean
+  shouldUpgrade?: boolean
+  upgrading?: boolean
+  noUpdateMessage?: string
+  noUpdateMessageExpires?: number
+}
+
 interface TabActivity {
   type: 'feed' | 'password'
   timer?: ReturnType<typeof setTimeout>
   at?: number
 }
 
-type AIConfig = Parameters<typeof getAIConfigName>[0] & Identified & StoreRecord
 type SortSetting = Record<'local' | 'remote', { prop: string, direction: string }>
 type SyncStatus = Partial<Record<SyncType, StoreRecord>>
 
-interface RunningCommand {
+export interface RunningCommand {
   name?: string
   index: number
   total: number
@@ -114,7 +185,7 @@ interface RunningCommand {
   count: number
 }
 
-interface CommandPrompt {
+export interface CommandPrompt {
   id: string
   name?: string
   label: string
@@ -124,8 +195,8 @@ interface CommandPrompt {
   tabTitle: string
 }
 
-// The persisted shape produced by normalizeTrigger in trigger.js.
-interface Trigger extends Identified {
+// The persisted shape produced by normalizeTrigger in trigger.ts.
+export interface Trigger extends Identified {
   name: string
   enabled: boolean
   match: { type: 'regex' | 'text', value: string, caseSensitive: boolean }
@@ -135,7 +206,10 @@ interface Trigger extends Identified {
   cooldownMs: number
 }
 
-function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | BookmarkGroup)[] {
+// Interfaces such as StoredTheme do not have an arbitrary string index.
+type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger | QuickCommand) & Partial<Identified>
+
+function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | StoredBookmarkGroup)[] {
   return [
     JSON.stringify({
       title: e(defaultBookmarkGroupId),
@@ -201,8 +275,8 @@ export default function initState () {
     unseenTabIds: new Set<string>(),
     ringingTabIds: new Set<string>(),
     activeTabId: '',
-    history: [] as StoreRecord[],
-    sshConfigs: [] as StoreRecord[],
+    history: [] as HistoryEntry[],
+    sshConfigs: [] as UncheckedEndpoint[],
     bookmarks: [] as Bookmark[],
     bookmarksMap: new Map<BookmarkId, Bookmark>(),
     sidebarPanelTab: 'bookmarks',
@@ -210,20 +284,20 @@ export default function initState () {
     // The serialized placeholder is replaced with records on profile load.
     bookmarkGroups: getDefaultBookmarkGroups([]),
     _config: {} as Partial<StoreConfig>,
-    terminalThemes: [] as TerminalTheme[],
-    themePreview: null as TerminalTheme | null,
-    itermThemes: exclude<(StoreRecord & { id: string })[]>([]),
+    terminalThemes: [] as StoredTheme[],
+    themePreview: null as StoredTheme | null,
+    itermThemes: exclude<ItermTheme[]>([]),
     currentBookmarkGroupId: defaultBookmarkGroupId as BookmarkId,
     bookmarkSelectMode: false,
-    addressBookmarks: [] as StoreRecord[],
-    addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) as StoreRecord[] : [],
+    addressBookmarks: [] as AddressBookmark[],
+    addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) as AddressBookmark[] : [],
     openResolutionEdit: false,
     resolutions: ls.getItemJSON(resolutionsLsKey, []) as { id: string, width: number, height: number }[],
     // Loaded from DB in initData
     terminalCommandHistory: [] as { id: string, cmd: string, count: number, lastUseTime: string }[],
 
     // workspaces
-    workspaces: [] as StoreRecord[],
+    workspaces: [] as StoredWorkspace[],
     workspaceSaveModalVisible: false,
 
     // init session control
@@ -233,24 +307,24 @@ export default function initState () {
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set<string>(),
     aiConfigs: [] as AIConfig[],
-    aiChatHistory: [] as StoreRecord[],
+    aiChatHistory: [] as ChatEntry[],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
     // gets full; persisted here so the toggle survives a reload
-    // (see components/ai/ai-compress.js)
+    // (see components/ai/ai-compress.ts)
     aiAutoCompress: ls.getItem(aiAutoCompressLsKey) === 'true',
     // live context accounting while an agent loop is running: the agent
     // carries tool schemas and tool results that the session history does
     // not, so it publishes its own figure here (see components/ai/agent.js)
-    aiContextInfo: null as StoreRecord | null,
+    aiContextInfo: null as AIContextInfo | null,
     showChatSessions: false,
 
     // sftp
     splitPaneFocus: null as { id: string, pane: string } | null,
     fileOperation: fileOperationsMap.cp as keyof typeof fileOperationsMap,
-    transferTab: 'transfer',
-    transferHistory: [] as StoreRecord[],
-    fileTransfers: [] as StoreRecord[],
+    transferTab: 'transfer' as TransferTab,
+    transferHistory: [] as TransferHistory[],
+    fileTransfers: [] as FileTransfer[],
     transferToConfirm: {} as StoreRecord,
     resizeTrigger: 0,
     currentLayoutBatch: 0,
@@ -258,12 +332,12 @@ export default function initState () {
     activeTabId1: '',
     activeTabId2: '',
     activeTabId3: '',
-    terminalInfoProps: {} as StoreRecord,
+    terminalInfoProps: {} as TerminalInfoData | { pid?: undefined },
     rightPanelVisible: false,
     rightPanelTab: 'info',
 
     // for settings related
-    settingItem: initSettingItem([], settingMap.bookmarks) as StoreRecord & Partial<Identified>,
+    settingItem: initSettingItem([], settingMap.bookmarks) as SettingItem,
     settingTab: settingMap.bookmarks as SettingName,
     bookmarkId: undefined as BookmarkId | undefined,
     showModal: 0,
@@ -294,18 +368,18 @@ export default function initState () {
     },
 
     // quick commands
-    quickCommands: [] as QuickCommand[],
+    quickCommands: [] as (QuickCommand & Identified)[],
     // quick commands running longer than a moment, by tab id:
     runningQuickCommands: {} as Partial<Record<string, RunningCommand>>,
     // id of the quick command waiting in the "run in terminals" picker
-    qmRunInTabsId: '',
+    qmRunInTabsId: '' as DataId,
     // the tab being recorded into a quick command: { tabId, count }
     qmRecording: null as { tabId: string, count: number } | null,
     // recorded steps waiting in the save form
     qmRecordedSteps: null as CommandStep[] | null,
     // prompt steps waiting for an answer
     qmPrompts: [] as CommandPrompt[],
-    quickCommandId: '',
+    quickCommandId: '' as DataId,
     openQuickCommandBar: false,
     qmSortByFrequency: ls.getItem(qmSortByFrequencyKey) === 'yes',
     // label headings are opt-in: they make the panel taller, so off by default
@@ -317,7 +391,7 @@ export default function initState () {
     triggers: [] as Trigger[],
     triggerSessionOpen: false,
 
-    // touch-only shortcut bar (see components/terminal/shortcut-bar-entry.jsx)
+    // touch-only shortcut bar (see components/terminal/shortcut-bar-entry.tsx)
     shortcutBarVisible: false,
     // px the bar is lifted above a page-overlaying system input panel
     // (iOS / HarmonyOS) — see shortcut-bar.jsx
@@ -329,18 +403,18 @@ export default function initState () {
     // info/help modal
     showInfoModal: false,
     remoteHost: {
-      verification: null as StoreRecord | null,
+      verification: null as TrustedServer | null,
       trustRevision: 0,
-      step: 'idle',
+      step: 'idle' as RemoteStep,
       otherWindow: false,
-      error: '',
-      preferences: null as StoreRecord | null,
-      listeningPreferences: null as StoreRecord | null,
-      passwordMode: 'temporary',
+      error: '' as string | RemoteLimit,
+      preferences: null as HostPreferences | null,
+      listeningPreferences: null as Omit<HostPreferences, 'autoStart'> | null,
+      passwordMode: 'temporary' as PasswordMode,
       savingPassword: false,
-      invitation: null as StoreRecord | null
+      invitation: null as RemoteInvitation | null
     },
-    remoteSessions: [] as StoreRecord[],
+    remoteSessions: [] as ActiveRemoteSession[],
     infoModalTab: infoTabs.info as keyof typeof infoTabs,
     commandLineHelp: '',
 
@@ -354,10 +428,10 @@ export default function initState () {
     showFileModal: false,
 
     // update
-    upgradeInfo: {} as StoreRecord,
+    upgradeInfo: {} as UpgradeInfo,
 
     // serial list related
-    serials: [] as StoreRecord[],
+    serials: [] as import('../types/ipc').SerialPortInfo[],
     loaddingSerials: false,
 
     appPath: '',
@@ -390,16 +464,16 @@ export default function initState () {
     tabsHeight: 36,
 
     // widgets
-    widgets: [] as StoreRecord[],
-    widgetInstances: [] as StoreRecord[],
+    widgets: [] as InstalledWidget[],
+    widgetInstances: [] as WidgetInstance[],
     widgetTheme: null as ReturnType<typeof resolveTheme> | null,
-    autoRunWidgets: [] as StoreRecord[],
+    autoRunWidgets: [] as AutoRunWidget[],
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)
     credentialProviderName: '',
     // move item
     openMoveModal: false,
-    moveItem: null as StoreRecord | null,
+    moveItem: null as Bookmark | StoredBookmarkGroup | null,
     moveItemIsGroup: false
   }
 }

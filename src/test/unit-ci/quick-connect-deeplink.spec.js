@@ -369,9 +369,9 @@ describe('the dangerous-field guard is single sourced', function () {
   const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8')
 
   const GUARD_FILES = [
-    'src/client/store/tab.js',
-    'src/client/store/mcp-connections.js',
-    'src/client/components/ai/agent-settings.js',
+    'src/client/store/tab.ts',
+    'src/client/store/mcp-connections.ts',
+    'src/client/components/ai/agent-settings.ts',
     'src/app/widgets/widget-mcp-server.js'
   ]
 

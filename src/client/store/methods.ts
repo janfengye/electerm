@@ -1,44 +1,40 @@
-import loadData from './load-data.js'
-import event from './event.js'
-import dbUpgrade from './db-upgrade.js'
-import createSyncMethods from './sync.js'
-import appUpgrade from './app-upgrade.js'
-import bookmarkGroup from './bookmark-group.js'
-import bookmark from './bookmark.js'
-import common from './common.js'
-import panels from './panels.js'
-import profiles from './profiles.js'
-import aiChat from './ai-chat.js'
-import commandHistory from './command-history.js'
-import aiConfigs from './ai-configs.js'
-import item from './item.js'
-import quickCommand from './quick-command.js'
-import trigger from './trigger.js'
-import session from './session.js'
-import createSettingMethods from './setting.js'
-import sidebar from './sidebar.js'
-import systemMenu from './system-menu.js'
-import tab from './tab.js'
-import tabLayout from './tab-layout.js'
-import tabActivity from './tab-activity.js'
+import loadData from './load-data.ts'
+import event from './event.ts'
+import dbUpgrade from './db-upgrade.ts'
+import createSyncMethods from './sync.ts'
+import appUpgrade from './app-upgrade.ts'
+import bookmarkGroup from './bookmark-group.ts'
+import bookmark from './bookmark.ts'
+import common from './common.ts'
+import panels from './panels.ts'
+import profiles from './profiles.ts'
+import aiChat from './ai-chat.ts'
+import commandHistory from './command-history.ts'
+import aiConfigs from './ai-configs.ts'
+import item from './item.ts'
+import quickCommand from './quick-command.ts'
+import trigger from './trigger.ts'
+import session from './session.ts'
+import createSettingMethods from './setting.ts'
+import sidebar from './sidebar.ts'
+import systemMenu from './system-menu.ts'
+import tab from './tab.ts'
+import tabLayout from './tab-layout.ts'
+import tabActivity from './tab-activity.ts'
 import layout from './layout.ts'
-import createTerminalThemeMethods from './terminal-theme.js'
-import uiTheme from './ui-theme.js'
-import transferHistory from './transfer-history.js'
-import batchInputHistory from './batch-input-history.js'
-import transferList from './transfer-list.js'
-import addressBookmark from './address-bookmark.js'
-import widgets from './widgets.js'
-import mcpHandler from './mcp-handler.js'
-import workspace from './workspace.js'
-
-// Only typed groups contribute to the global store. Inferring the JavaScript
-// groups from window.store here would make their own return types circular.
-export type StoreMethods = typeof layout
+import createTerminalThemeMethods from './terminal-theme.ts'
+import uiTheme from './ui-theme.ts'
+import transferHistory from './transfer-history.ts'
+import batchInputHistory from './batch-input-history.ts'
+import transferList from './transfer-list.ts'
+import addressBookmark from './address-bookmark.ts'
+import widgets from './widgets.ts'
+import mcpHandler from './mcp-handler.ts'
+import workspace from './workspace.ts'
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.
-export default {
+const methods = {
   ...loadData,
   ...event,
   ...dbUpgrade,
@@ -73,3 +69,6 @@ export default {
   ...mcpHandler,
   ...workspace
 }
+
+export type StoreMethods = typeof methods
+export default methods
