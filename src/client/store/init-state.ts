@@ -35,7 +35,7 @@ import {
   mobileBreakpoint
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
-import { exclude } from 'manate'
+import { exclude } from '@electerm/manate'
 import initSettingItem from '../common/init-setting-item'
 import { loadLayoutSplits } from './layout'
 import * as appWindow from '../services/window.ts'
@@ -55,6 +55,7 @@ import type { Endpoint, Profile, UncheckedEndpoint } from '../models/profile'
 import type { StoredWorkspace } from './workspace'
 import type { ActiveRemoteSession, HostPreferences, PasswordMode, RemoteInvitation, RemoteLimit, RemoteStep, TrustedServer } from '../types/remote-desktop'
 import type { StoreConfig } from '../types/platform'
+import type { CopiedRemoteFiles } from '../types/sftp-view'
 
 const e = window.translate
 
@@ -322,6 +323,7 @@ export default function initState () {
     // sftp
     splitPaneFocus: null as { id: string, pane: string } | null,
     fileOperation: fileOperationsMap.cp as keyof typeof fileOperationsMap,
+    copiedRemoteFiles: null as CopiedRemoteFiles | null,
     transferTab: 'transfer' as TransferTab,
     transferHistory: [] as TransferHistory[],
     fileTransfers: [] as FileTransfer[],

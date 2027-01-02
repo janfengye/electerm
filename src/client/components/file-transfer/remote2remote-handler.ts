@@ -6,6 +6,8 @@ import type { PaneFile } from '../../types/sftp-view'
 interface Props {
   fromFile: PaneFile
   toPath: string
+  sourceRoute?: string
+  targetRoute?: string
   sourceTabId: DataId
   sourceHost?: string
   title?: string
@@ -43,6 +45,7 @@ export default class Remote2RemoteHandler {
       fromPath: fileEntryPath(fromFile),
       toPath: this.tempPath,
       tabId: sourceTabId,
+      fileRoute: this.props.sourceRoute,
       // The second stage still needs this tab in the current window.
       targetTabId,
       host: sourceHost,
@@ -52,7 +55,7 @@ export default class Remote2RemoteHandler {
       remote2remoteStep: 1,
       remote2remoteId: this.id
     }])
-    if (added === false) return this.stop()
+    return added === false ? this.stop() : undefined
   }
 
   onStepEnd (id: DataId, success: boolean) {
@@ -68,6 +71,7 @@ export default class Remote2RemoteHandler {
       fromPath: this.tempPath,
       toPath,
       tabId: targetTabId,
+      fileRoute: this.props.targetRoute,
       host: targetHost,
       title: targetTitle,
       tabType: targetTabType,
@@ -76,7 +80,7 @@ export default class Remote2RemoteHandler {
       remote2remoteId: this.id,
       originalId: this.downloadId
     }])
-    if (added === false) return this.stop()
+    return added === false ? this.stop() : undefined
   }
 
   async stop () {
